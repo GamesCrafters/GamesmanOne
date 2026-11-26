@@ -87,21 +87,23 @@ Tests are split by category into separate executables, so each category can have
 | Unit | `tests/unit/` | `unit` | 1 (`OMP_NUM_THREADS=1`) | `ctest -L unit -j<N>` |
 | Concurrency | `tests/concurrency/` | `concurrency` | Declared explicitly in each test | `ctest -L concurrency` |
 
-Concurrency tests mirror the unit tree (for example, `tests/concurrency/core/` for code in `src/core/`). Declare each executable with `add_concurrency_test` (defined in `tests/concurrency/CMakeLists.txt`), which mirrors `add_library_test`. It links OpenMP, applies the `concurrency` label, and reserves `PROCESSORS` cores (default: all of them) for every test in the executable. It skips the executable entirely when OpenMP is not found, because GamesmanOne currently uses the `_OPENMP` flag as the global multithreading switch. Because properties apply to the whole executable, every test in it must create the same number of threads; put tests with different thread counts in separate executables. See `tests/concurrency/core/CMakeLists.txt` for an example.
+Concurrency tests mirror the unit tree (for example, `tests/concurrency/core/db/` for code in `src/core/db/`). Declare each executable with `add_concurrency_test` (defined in `tests/concurrency/CMakeLists.txt`), which mirrors `add_library_test`:
+* **Labels and linking.** It applies the `concurrency` label to every test, and links OpenMP when it is found. For code in `gamesman_core`, pass `gamesman_core` as the library; it is linked the same way as in `gamesman_test`.
+* **`PROCESSORS`.** Every test in the executable reserves this many cores (default: all of them). Set it to the largest number of threads any test in the executable creates; ctest caps it at the `-j` level.
+* **`OMP_NUM_THREADS`** (default `1`). Sets the environment variable for every test, so OpenMP regions inside the code under test don't start more threads than `PROCESSORS` reserves. Tests that create OpenMP teams on purpose pass the count they need.
+* **`REQUIRES_OPENMP`.** Skips the executable when OpenMP is not found. Use it when the code under test is only thread-safe with OpenMP, such as `core/concurrency.h`, whose concurrent types are plain types without OpenMP. Code that uses `std::atomic` or C11 atomics directly (`ConcurrentBitset`, the Array Database records) is thread-safe in every build, so its tests also run in the single-threaded presets.
+
+See `tests/concurrency/core/CMakeLists.txt` and `tests/concurrency/core/db/CMakeLists.txt` for examples.
+
+**Shared test code.** Fixtures and helpers used by both a unit test and a concurrency test live in `tests/common/`, mirroring the source tree, and are included as `"common/..."` (for example, `tests/common/core/db/database_test_fixture.h`). Keep thread-only helpers in the concurrency test file, for example in a fixture subclass, so unit executables contain no thread code.
 
 **Rules for concurrency tests:**
 * **Separate executables.** Concurrency tests never share an executable with unit tests, so unit-test settings (`OMP_NUM_THREADS=1`) cannot affect them and their threads cannot slow down unit runs.
 * **Declare thread counts explicitly.** Use a `num_threads(n)` clause with `omp_set_dynamic(0)`, or create exactly `n` `std::thread`s. Don't rely on the OpenMP default or on environment variables.
-* **Tell ctest how many cores each test uses.** Set the `PROCESSORS` property to the test's thread count so `ctest -j` does not oversubscribe. Use `RUN_SERIAL` for tests that should have the whole machine.
+* **Tell ctest how many cores each test uses.** Pass `PROCESSORS` to `add_concurrency_test` so `ctest -j` does not oversubscribe. Count threads started by the code under test as well as those the test creates.
 * **Skip when there aren't enough cores.** Call `GTEST_SKIP()` when the machine has fewer cores than the test needs. Don't silently run with fewer threads.
 * **Make every wait time out.** Any spin or wait must give up after a deadline, so a bug fails the test instead of hanging it until the ctest timeout. Never use `sleep` to make threads happen in a particular order.
 * **Assert invariants that hold for every interleaving.** Examples: final counts, no lost updates, uniqueness of IDs. To expose rare races, repeat the operation several times with a fixed seed rather than once.
-* **Write them to run under ThreadSanitizer.** They should be clean under the `ci-tsan` CMake preset.
-
-**Remaining migration:** these unit test files still contain test cases that create threads with `std::thread`. Their threaded cases should move into concurrency executables, leaving the single-threaded cases in the unit tree:
-* `tests/unit/core/db/database_test.cpp`: 20 `Component...` cases that call `RunConcurrentRecordWorkers` or `RunConcurrentRecordHistory`.
-* `tests/unit/core/data_structures/concurrent_bitset_test.cpp`: 5 `Concurrent...` cases.
-* `tests/unit/core/db/arraydb/atomic_record_array_test.cpp`: 5 `Concurrent...` cases.
-* `tests/unit/core/db/arraydb/atomic_record_test.cpp`: 6 `Concurrent...` cases.
+* **Write them to run under ThreadSanitizer where possible.** TSan reports false positives for OpenMP unless the OpenMP runtime is built with TSan support, so OpenMP-based tests may not be clean under the `ci-tsan` preset. Tests that use only `std::thread` should be.
 
 Any other unit test later found to create threads should move to the concurrency category rather than get an exception.

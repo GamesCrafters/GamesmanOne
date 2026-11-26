@@ -73,6 +73,9 @@ function(add_library_test target_name library_to_test)
         target_compile_definitions(${target_name} PRIVATE ${ARG_COMPILE_DEFINITIONS})
     endif()
 
+    # Shared test headers live under tests/ and are included as "common/...".
+    target_include_directories(${target_name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+
     # 4. Link dependencies (Target Library + GTest + any extras)
     target_link_libraries(${target_name}
         PRIVATE
@@ -125,6 +128,9 @@ target_link_libraries(gamesman_test PRIVATE
     GTest::gmock_main
     GTest::gtest_main
 )
+
+# Shared test headers live under tests/ and are included as "common/...".
+target_include_directories(gamesman_test PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
 add_subdirectory(core)
 add_subdirectory(libs)

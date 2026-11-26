@@ -210,7 +210,7 @@ jobs:
 
             # Unit test files
             case "$file" in
-              tests/CMakeLists.txt|tests/unit/*|tests/concurrency/*) unit_test_changed=true ;;
+              tests/CMakeLists.txt|tests/unit/*|tests/concurrency/*|tests/common/*) unit_test_changed=true ;;
             esac
 
             # E2E test infrastructure
