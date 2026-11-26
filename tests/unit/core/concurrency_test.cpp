@@ -4,7 +4,10 @@
  * @author Robert Shi (robertyishi@berkeley.edu): prompts and code review
  * @brief Single-threaded unit tests for the concurrency module.
  *
- * @details Tests that create threads live in
+ * @details Most tests here exercise the API without depending on how it is
+ * implemented, so they run in both builds: with OpenMP (atomic types) and
+ * without it (plain types). Tests at the end of the file check what differs
+ * between the two builds. Tests that create threads live in
  * tests/concurrency/core/concurrency_test.cpp.
  *
  * @copyright GamesCrafters research and development group
@@ -19,8 +22,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-
-#ifdef _OPENMP  // Tests for multi-threaded build
+#include <type_traits>
+#include <vector>
 
 // ============================== ConcurrentBool ==============================
 
@@ -294,6 +297,206 @@ TEST(OpenMpThreadUtilitiesTest, MasterThreadIdOutsideParallelRegion) {
     EXPECT_EQ(ConcurrencyGetOmpThreadId(), 0);
 }
 
-#else  // Tests for single-threaded build
+// ============================ Additional coverage ============================
+
+// Verifies that a ConcurrentBool can be initialized directly to true.
+TEST(ConcurrentBoolTest, InitializesToTrue) {
+    ConcurrentBool cb;
+    ConcurrentBoolInit(&cb, true);
+    EXPECT_TRUE(ConcurrentBoolLoad(&cb));
+}
+
+// Verifies that Max with a value equal to the current one returns that value
+// and leaves the variable unchanged.
+TEST(ConcurrentIntTest, MaxWithEqualValueKeepsValue) {
+    ConcurrentInt ci;
+    ConcurrentIntInit(&ci, 10);
+
+    EXPECT_EQ(ConcurrentIntMax(&ci, 10), 10);
+    EXPECT_EQ(ConcurrentIntLoad(&ci), 10);
+}
+
+// Verifies that the explicit Max keeps the current value when the candidate is
+// smaller, and returns the current value.
+TEST(ConcurrentIntTest, ExplicitMaxKeepsLargerValue) {
+    ConcurrentInt ci;
+    ConcurrentIntInit(&ci, 50);
+
+    int old_val =
+        ConcurrentIntMaxExplicit(&ci, -50, kConcurrencyMemoryOrderAcqRel,
+                                 kConcurrencyMemoryOrderRelaxed);
+    EXPECT_EQ(old_val, 50);
+    EXPECT_EQ(ConcurrentIntLoad(&ci), 50);
+}
+
+// Verifies that conditional subtraction succeeds when the value equals the
+// current one, and that subtracting zero always succeeds.
+TEST(ConcurrentSizeTypeTest, ConditionalSubtractionBoundaries) {
+    ConcurrentSizeType cs;
+    ConcurrentSizeTypeInit(&cs, 30);
+
+    EXPECT_TRUE(ConcurrentSizeTypeSubtractIfGreaterEqual(&cs, 30));
+    EXPECT_EQ(ConcurrentSizeTypeLoad(&cs), 0);
+
+    EXPECT_TRUE(ConcurrentSizeTypeSubtractIfGreaterEqual(&cs, 0));
+    EXPECT_EQ(ConcurrentSizeTypeLoad(&cs), 0);
+}
+
+// Verifies that the explicit conditional subtraction fails without changing
+// the value when the current value is too small.
+TEST(ConcurrentSizeTypeTest, ExplicitConditionalSubtractionFailsWithoutChange) {
+    ConcurrentSizeType cs;
+    ConcurrentSizeTypeInit(&cs, 5);
+
+    EXPECT_FALSE(ConcurrentSizeTypeSubtractIfGreaterEqualExplicit(
+        &cs, 6, kConcurrencyMemoryOrderAcqRel, kConcurrencyMemoryOrderRelaxed));
+    EXPECT_EQ(ConcurrentSizeTypeLoad(&cs), 5);
+}
+
+// Verifies that the explicit addition and subtraction wrap around the size_t
+// range like the default-order versions, and return the original value.
+TEST(ConcurrentSizeTypeTest, ExplicitArithmeticWrapsAround) {
+    constexpr size_t kMax = std::numeric_limits<size_t>::max();
+    ConcurrentSizeType cs;
+    ConcurrentSizeTypeInit(&cs, kMax);
+
+    EXPECT_EQ(
+        ConcurrentSizeTypeAddExplicit(&cs, 1, kConcurrencyMemoryOrderRelaxed),
+        kMax);
+    EXPECT_EQ(ConcurrentSizeTypeLoad(&cs), 0u);
+
+    EXPECT_EQ(ConcurrentSizeTypeSubtractExplicit(
+                  &cs, 1, kConcurrencyMemoryOrderRelaxed),
+              0u);
+    EXPECT_EQ(ConcurrentSizeTypeLoad(&cs), kMax);
+}
+
+// Verifies that the six memory order constants are distinct from each other.
+TEST(ConcurrencyMemoryOrderTest, AllOrdersAreDistinct) {
+    const ConcurrencyMemoryOrder orders[] = {
+        kConcurrencyMemoryOrderRelaxed, kConcurrencyMemoryOrderConsume,
+        kConcurrencyMemoryOrderAcquire, kConcurrencyMemoryOrderRelease,
+        kConcurrencyMemoryOrderAcqRel,  kConcurrencyMemoryOrderSeqCst,
+    };
+    constexpr int kNumOrders = sizeof(orders) / sizeof(orders[0]);
+    for (int i = 0; i < kNumOrders; ++i) {
+        for (int j = i + 1; j < kNumOrders; ++j) {
+            EXPECT_TRUE(orders[i] != orders[j]) << "i = " << i << ", j = " << j;
+        }
+    }
+}
+
+// Verifies that the sequentially consistent and consume orders, which no other
+// test uses, work for loads and stores of every type.
+TEST(ConcurrencyMemoryOrderTest, SeqCstAndConsumeOrders) {
+    // Consume is only valid for loads, so stores use sequential consistency.
+    ConcurrentBool cb;
+    ConcurrentBoolInit(&cb, false);
+    ConcurrentBoolStoreExplicit(&cb, true, kConcurrencyMemoryOrderSeqCst);
+    EXPECT_TRUE(ConcurrentBoolLoadExplicit(&cb, kConcurrencyMemoryOrderSeqCst));
+    EXPECT_TRUE(
+        ConcurrentBoolLoadExplicit(&cb, kConcurrencyMemoryOrderConsume));
+
+    ConcurrentInt ci;
+    ConcurrentIntInit(&ci, 0);
+    ConcurrentIntStoreExplicit(&ci, 7, kConcurrencyMemoryOrderSeqCst);
+    EXPECT_EQ(ConcurrentIntLoadExplicit(&ci, kConcurrencyMemoryOrderSeqCst), 7);
+    EXPECT_EQ(ConcurrentIntLoadExplicit(&ci, kConcurrencyMemoryOrderConsume),
+              7);
+
+    ConcurrentInt64 ci64;
+    ConcurrentInt64Init(&ci64, 0);
+    ConcurrentInt64StoreExplicit(&ci64, INT64_MAX,
+                                 kConcurrencyMemoryOrderSeqCst);
+    EXPECT_EQ(ConcurrentInt64LoadExplicit(&ci64, kConcurrencyMemoryOrderSeqCst),
+              INT64_MAX);
+    EXPECT_EQ(
+        ConcurrentInt64LoadExplicit(&ci64, kConcurrencyMemoryOrderConsume),
+        INT64_MAX);
+
+    ConcurrentSizeType cs;
+    ConcurrentSizeTypeInit(&cs, 0);
+    ConcurrentSizeTypeAddExplicit(&cs, 9, kConcurrencyMemoryOrderSeqCst);
+    EXPECT_EQ(
+        ConcurrentSizeTypeLoadExplicit(&cs, kConcurrencyMemoryOrderSeqCst), 9u);
+    EXPECT_EQ(
+        ConcurrentSizeTypeLoadExplicit(&cs, kConcurrencyMemoryOrderConsume),
+        9u);
+}
+
+// Verifies that PRAGMA_OMP compiles in both builds and that a directive which
+// creates no threads runs its block exactly once outside a parallel region.
+TEST(PragmaOmpTest, CriticalSectionRunsOnceOutsideParallelRegion) {
+    int count = 0;
+    PRAGMA_OMP(critical) { ++count; }
+    EXPECT_EQ(count, 1);
+}
+
+// ======================== Build-specific definitions =========================
+
+#ifdef _OPENMP
+
+// Verifies that the OpenMP build defines the concurrent types as std::atomic
+// types and the memory orders as the matching std::memory_order values.
+TEST(ConcurrencyTypesTest, OpenMpBuildUsesAtomicTypes) {
+    static_assert(std::is_same<ConcurrentBool, std::atomic<bool>>::value,
+                  "ConcurrentBool");
+    static_assert(std::is_same<ConcurrentInt, std::atomic<int>>::value,
+                  "ConcurrentInt");
+    static_assert(std::is_same<ConcurrentInt64, std::atomic<int64_t>>::value,
+                  "ConcurrentInt64");
+    static_assert(std::is_same<ConcurrentSizeType, std::atomic<size_t>>::value,
+                  "ConcurrentSizeType");
+    static_assert(
+        std::is_same<ConcurrencyMemoryOrder, std::memory_order>::value,
+        "ConcurrencyMemoryOrder");
+
+    EXPECT_TRUE(kConcurrencyMemoryOrderRelaxed == std::memory_order_relaxed);
+    EXPECT_TRUE(kConcurrencyMemoryOrderConsume == std::memory_order_consume);
+    EXPECT_TRUE(kConcurrencyMemoryOrderAcquire == std::memory_order_acquire);
+    EXPECT_TRUE(kConcurrencyMemoryOrderRelease == std::memory_order_release);
+    EXPECT_TRUE(kConcurrencyMemoryOrderAcqRel == std::memory_order_acq_rel);
+    EXPECT_TRUE(kConcurrencyMemoryOrderSeqCst == std::memory_order_seq_cst);
+}
+
+#else  // _OPENMP not defined: single-threaded build.
+
+// Verifies that the single-threaded build defines the concurrent types as
+// plain types that can be read and written directly.
+TEST(ConcurrencyTypesTest, SingleThreadedBuildUsesPlainTypes) {
+    static_assert(std::is_same<ConcurrentBool, bool>::value, "ConcurrentBool");
+    static_assert(std::is_same<ConcurrentInt, int>::value, "ConcurrentInt");
+    static_assert(std::is_same<ConcurrentInt64, int64_t>::value,
+                  "ConcurrentInt64");
+    static_assert(std::is_same<ConcurrentSizeType, size_t>::value,
+                  "ConcurrentSizeType");
+
+    // The API and direct access must agree, since both touch the same plain
+    // variable.
+    ConcurrentInt ci;
+    ConcurrentIntInit(&ci, 3);
+    EXPECT_EQ(ci, 3);
+    ci = 7;
+    EXPECT_EQ(ConcurrentIntLoad(&ci), 7);
+}
+
+// Verifies that the single-threaded build always reports exactly one thread.
+TEST(OpenMpThreadUtilitiesTest, SingleThreadedBuildReportsOneThread) {
+    EXPECT_EQ(ConcurrencyGetOmpNumThreads(), 1);
+}
+
+// Verifies that PRAGMA_OMP expands to nothing in the single-threaded build: a
+// parallel loop runs sequentially, in order, on thread 0.
+TEST(PragmaOmpTest, SingleThreadedBuildIgnoresParallelPragma) {
+    std::vector<int> visited;
+    PRAGMA_OMP(parallel for)
+    for (int i = 0; i < 8; ++i) {
+        visited.push_back(i);
+        EXPECT_EQ(ConcurrencyGetOmpThreadId(), 0);
+    }
+
+    const std::vector<int> expected = {0, 1, 2, 3, 4, 5, 6, 7};
+    EXPECT_EQ(visited, expected);
+}
 
 #endif  // _OPENMP
