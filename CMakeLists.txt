@@ -77,7 +77,11 @@ if(GAMESMAN_ENABLE_STATIC_ANALYZER)
   include(gamesman_static_analyzer) # Modifies common_flags internally
 endif()
 
-if(GAMESMAN_ENABLE_LINE_COVERAGE)
+if(GAMESMAN_ENABLE_LINE_COVERAGE AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+  # Clang/AppleClang: LLVM source-based coverage (llvm-profdata + llvm-cov)
+  include(gamesman_llvm_cov) # Modifies common_flags internally
+elseif(GAMESMAN_ENABLE_LINE_COVERAGE)
+  # GCC: gcov-based coverage via lcov
   find_program(LCOV_PATH lcov)
   if(LCOV_PATH)
     message(STATUS "Found lcov: ${LCOV_PATH}")
