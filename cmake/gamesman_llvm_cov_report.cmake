@@ -2,7 +2,7 @@
 # gamesman_llvm_cov.cmake. Merges raw LLVM profiles and exports an LCOV report.
 #
 # Required -D variables: LLVM_PROFDATA, LLVM_COV, CTEST, BINARY_DIR,
-# PROFRAW_DIR, PROFDATA, OUTPUT.
+# PROFRAW_DIR, PROFDATA, OUTPUT, PYTHON, EXCLUSIONS_SCRIPT.
 
 file(GLOB _profraw_files "${PROFRAW_DIR}/*.profraw")
 if(NOT _profraw_files)
@@ -47,6 +47,7 @@ foreach(_obj IN LISTS _objects)
   list(APPEND _object_args "-object=${_obj}")
 endforeach()
 
+set(_raw_output "${OUTPUT}.raw")
 execute_process(
   COMMAND "${LLVM_COV}" export -format=lcov
     "-instr-profile=${PROFDATA}"
@@ -57,7 +58,14 @@ execute_process(
     "-ignore-filename-regex=^/Applications/"
     "-ignore-filename-regex=^${BINARY_DIR}/"
     "-ignore-filename-regex=/_deps/"
-  OUTPUT_FILE "${OUTPUT}"
+  OUTPUT_FILE "${_raw_output}"
   COMMAND_ERROR_IS_FATAL ANY
 )
+
+# llvm-cov ignores LCOV_EXCL_* markers, so apply them here.
+execute_process(
+  COMMAND "${PYTHON}" "${EXCLUSIONS_SCRIPT}" "${_raw_output}" "${OUTPUT}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+file(REMOVE "${_raw_output}")
 message(STATUS "Wrote ${OUTPUT}")

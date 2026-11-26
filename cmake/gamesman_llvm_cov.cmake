@@ -11,6 +11,9 @@
 
 include(CheckCCompilerFlag)
 
+# Needed to apply LCOV_EXCL_* markers to llvm-cov output.
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
 # Locate llvm-profdata and llvm-cov matching the compiler in use. Prefer the
 # tools next to the compiler (e.g., Homebrew LLVM), then xcrun for AppleClang.
 get_filename_component(_gamesman_compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -81,6 +84,8 @@ add_custom_target(coverage-generate
     -DPROFRAW_DIR=${LLVM_COV_PROFRAW_DIR}
     -DPROFDATA=${LLVM_COV_PROFDATA}
     -DOUTPUT=${LLVM_COV_OUTPUT_INFO}
+    -DPYTHON=${Python3_EXECUTABLE}
+    -DEXCLUSIONS_SCRIPT=${CMAKE_CURRENT_LIST_DIR}/gamesman_lcov_exclusions.py
     -P ${CMAKE_CURRENT_LIST_DIR}/gamesman_llvm_cov_report.cmake
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
   COMMENT "Merging LLVM profiles and exporting LCOV report..."
