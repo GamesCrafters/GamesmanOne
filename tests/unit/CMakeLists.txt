@@ -17,6 +17,9 @@
 #   <target_name>       - The name of the CMake executable target to create.
 #   <library_to_test>   - The name of the internal library target being tested. 
 #                         This is automatically linked to the test executable.
+#                         For code in gamesman_core, pass gamesman_core. It is
+#                         an OBJECT library, so its object files are compiled
+#                         once and linked into each test executable.
 #
 # Keyword Arguments:
 #   SOURCES             - (Required) A list of C++ source files containing the tests.
@@ -120,34 +123,5 @@ function(add_library_test target_name library_to_test)
     )
 endfunction()
 
-# This test executable contains test cases for all source files directly linked
-# to gamesman_core without wrapper libraries. Since its source files are
-# scattered in subdirectories, we cannot use the add_library_test function here.
-add_executable(gamesman_test)
-
-target_link_libraries(gamesman_test PRIVATE
-    common_flags
-    gamesman_core
-    GTest::gmock_main
-    GTest::gtest_main
-)
-
-# Shared test headers live under tests/ and are included as "common/...".
-target_include_directories(gamesman_test PRIVATE ${PROJECT_SOURCE_DIR}/tests)
-
 add_subdirectory(core)
 add_subdirectory(libs)
-
-# Discover all tests for gamesman_test
-include(GoogleTest)
-# Each test runs in its own process. Without this, OpenMP starts one thread per
-# core in every process, so `ctest -j` oversubscribes the CPU and solver tests
-# slow down far past their timeout.
-gtest_discover_tests(gamesman_test
-    DISCOVERY_MODE PRE_TEST
-    PROPERTIES
-    LABELS "unit"
-    LABELS "gamesman_core"
-    ENVIRONMENT "OMP_NUM_THREADS=1"
-    TIMEOUT 60
-)

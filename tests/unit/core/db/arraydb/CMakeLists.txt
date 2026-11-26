@@ -1,4 +1,5 @@
-target_sources(gamesman_test PRIVATE
+add_library_test(arraydb_test gamesman_core
+    SOURCES
     arraydb_test.cpp
     atomic_record_array_test.cpp
     atomic_record_test.cpp

@@ -88,7 +88,7 @@ Tests are split by category into separate executables, so each category can have
 | Concurrency | `tests/concurrency/` | `concurrency` | Declared explicitly in each test | `ctest -L concurrency` |
 
 Concurrency tests mirror the unit tree (for example, `tests/concurrency/core/db/` for code in `src/core/db/`). Declare each executable with `add_concurrency_test` (defined in `tests/concurrency/CMakeLists.txt`), which mirrors `add_library_test`:
-* **Labels and linking.** It applies the `concurrency` label to every test, and links OpenMP when it is found. For code in `gamesman_core`, pass `gamesman_core` as the library; it is linked the same way as in `gamesman_test`.
+* **Labels and linking.** It applies the `concurrency` label to every test, and links OpenMP when it is found. For code in `gamesman_core`, pass `gamesman_core` as the library; unit tests do the same with `add_library_test`.
 * **`PROCESSORS`.** Every test in the executable reserves this many cores (default: all of them). Set it to the largest number of threads any test in the executable creates; ctest caps it at the `-j` level.
 * **`OMP_NUM_THREADS`** (default `1`). Sets the environment variable for every test, so OpenMP regions inside the code under test don't start more threads than `PROCESSORS` reserves. Tests that create OpenMP teams on purpose pass the count they need.
 * **`REQUIRES_OPENMP`.** Skips the executable when OpenMP is not found. Use it when the code under test is only thread-safe with OpenMP, such as `core/concurrency.h`, whose concurrent types are plain types without OpenMP. Code that uses `std::atomic` or C11 atomics directly (`ConcurrentBitset`, the Array Database records) is thread-safe in every build, so its tests also run in the single-threaded presets.

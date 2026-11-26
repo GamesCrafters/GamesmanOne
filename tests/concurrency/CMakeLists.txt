@@ -30,7 +30,7 @@
 #                         This is automatically linked to the test executable.
 #                         For header-only code, pass common_flags. For code in
 #                         gamesman_core, pass gamesman_core (an OBJECT library,
-#                         linked the same way as in gamesman_test).
+#                         linked the same way as in the unit tests).
 #
 # Options:
 #   REQUIRES_OPENMP     - Skip this executable when OpenMP is not found. Use it
