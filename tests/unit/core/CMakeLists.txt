@@ -1,6 +1,7 @@
 add_subdirectory(data_structures)
 add_subdirectory(db)
 add_subdirectory(hash)
+add_subdirectory(headless)
 add_subdirectory(types)
 
 add_library_test(gamesman_memory_test gamesman_memory
