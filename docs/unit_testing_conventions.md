@@ -87,7 +87,7 @@ Tests are split by category into separate executables, so each category can have
 | Unit | `tests/unit/` | `unit` | 1 (`OMP_NUM_THREADS=1`) | `ctest -L unit -j<N>` |
 | Concurrency | `tests/concurrency/` | `concurrency` | Declared explicitly in each test | `ctest -L concurrency` |
 
-Concurrency tests mirror the unit tree (for example, `tests/concurrency/core/` for code in `src/core/`). Each executable is declared with `add_executable` and registered with `gtest_add_tests`, so per-test properties such as `PROCESSORS` can be set at configure time. See `tests/concurrency/core/CMakeLists.txt` for an example.
+Concurrency tests mirror the unit tree (for example, `tests/concurrency/core/` for code in `src/core/`). Declare each executable with `add_concurrency_test` (defined in `tests/concurrency/CMakeLists.txt`), which mirrors `add_library_test`. It links OpenMP, applies the `concurrency` label, and reserves `PROCESSORS` cores (default: all of them) for every test in the executable. It skips the executable entirely when OpenMP is not found, because GamesmanOne currently uses the `_OPENMP` flag as the global multithreading switch. Because properties apply to the whole executable, every test in it must create the same number of threads; put tests with different thread counts in separate executables. See `tests/concurrency/core/CMakeLists.txt` for an example.
 
 **Rules for concurrency tests:**
 * **Separate executables.** Concurrency tests never share an executable with unit tests, so unit-test settings (`OMP_NUM_THREADS=1`) cannot affect them and their threads cannot slow down unit runs.
