@@ -24,13 +24,31 @@ execute_process(
   OUTPUT_VARIABLE _ctest_json
   COMMAND_ERROR_IS_FATAL ANY
 )
-string(JSON _num_tests LENGTH "${_ctest_json}" tests)
 set(_objects "")
+
+# Tests discovered with gtest_discover_tests(DISCOVERY_MODE PRE_TEST) run
+# through a cmake wrapper, so their first command word is cmake itself and the
+# test binary is passed as `-D TEST_EXECUTABLE=<path>`. One regex pass finds
+# those binaries without re-parsing the JSON for every argument.
+string(REGEX MATCHALL "\"TEST_EXECUTABLE=[^\"]*\"" _wrapped "${_ctest_json}")
+foreach(_match IN LISTS _wrapped)
+  string(REGEX REPLACE "^\"TEST_EXECUTABLE=(.*)\"$" "\\1" _exe "${_match}")
+  if(EXISTS "${_exe}")
+    list(APPEND _objects "${_exe}")
+  endif()
+endforeach()
+
+# Tests registered directly run their binary as the first command word.
+string(JSON _num_tests LENGTH "${_ctest_json}" tests)
 if(_num_tests GREATER 0)
   math(EXPR _last "${_num_tests} - 1")
   foreach(_i RANGE ${_last})
     string(JSON _exe ERROR_VARIABLE _err GET "${_ctest_json}" tests ${_i} command 0)
-    if(NOT _err AND EXISTS "${_exe}")
+    if(_err OR NOT EXISTS "${_exe}")
+      continue()
+    endif()
+    get_filename_component(_exe_name "${_exe}" NAME_WE)
+    if(NOT _exe_name STREQUAL "cmake")
       list(APPEND _objects "${_exe}")
     endif()
   endforeach()

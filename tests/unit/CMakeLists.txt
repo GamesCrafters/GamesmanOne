@@ -111,8 +111,11 @@ function(add_library_test target_name library_to_test)
     list(APPEND TEST_PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
 
     # 6. Discover tests and apply the dynamically built properties
+    # Discovery runs when ctest starts rather than after each build, so building
+    # does not run every test binary. The list is cached until the binary changes.
     include(GoogleTest)
     gtest_discover_tests(${target_name}
+        DISCOVERY_MODE PRE_TEST
         PROPERTIES ${TEST_PROPERTIES}
     )
 endfunction()
@@ -141,6 +144,7 @@ include(GoogleTest)
 # core in every process, so `ctest -j` oversubscribes the CPU and solver tests
 # slow down far past their timeout.
 gtest_discover_tests(gamesman_test
+    DISCOVERY_MODE PRE_TEST
     PROPERTIES
     LABELS "unit"
     LABELS "gamesman_core"

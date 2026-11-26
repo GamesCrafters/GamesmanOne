@@ -135,6 +135,7 @@ function(add_concurrency_test target_name library_to_test)
 
     include(GoogleTest)
     gtest_discover_tests(${target_name}
+        DISCOVERY_MODE PRE_TEST
         EXTRA_ARGS ${ARG_EXTRA_ARGS}
         PROPERTIES ${TEST_PROPERTIES}
     )
