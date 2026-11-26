@@ -1,11 +1,9 @@
 /**
- * @file htest.h
+ * @file htest.c
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief Implementation of the game testing functionality of headless mode.
- * @version 1.0.0
- * @date 2025-05-10
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -23,9 +21,9 @@
  * You should have received a copy of the GNU General Public License along with
  * this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+
 #include "core/headless/htest.h"
 
-#include <stddef.h>
 #include <stdio.h>
 
 #include "core/game_manager.h"
@@ -35,26 +33,32 @@
 #include "core/solvers/solver_manager.h"
 #include "core/solvers/tier_solver/tier_solver.h"
 #include "core/types/base.h"
-#include "core/types/gamesman_status.h"
 
 static int TestOneVariant(ReadOnlyString game_name, int variant_id, long seed) {
     printf("TESTING VARIANT %d OF GAME %s\n", variant_id, game_name);
     int error = HeadlessInitSolver(game_name, variant_id, NULL);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     if (GameManagerGetCurrentGame()->solver == &kTierSolver) {
         TierSolverTestOptions options = {
             .seed = seed, .test_size = 1000, .verbose = 1};
         error = SolverManagerTest(&options);
+        // LCOV_EXCL_BR_START: last possible case unless there's a bug
     } else if (GameManagerGetCurrentGame()->solver == &kRegularSolver) {
+        // LCOV_EXCL_BR_STOP
         RegularSolverTestOptions options = {
             .seed = seed, .test_size = 1000000, .verbose = 1};
         error = SolverManagerTest(&options);
     } else {
+        // LCOV_EXCL_START
         NotReached("TestOneVariant: unknown solver\n");
     }
+    // LCOV_EXCL_STOP
 
     if (error) {
+        // TODO: cover this when we support mock games
         printf("%s\n", SolverManagerExplainTestError(error));
     }
 
@@ -65,7 +69,9 @@ static int TestOneVariant(ReadOnlyString game_name, int variant_id, long seed) {
 
 static int GetNumVarinats(ReadOnlyString game_name, int *num_variants) {
     int error = HeadlessInitSolver(game_name, -1, NULL);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     *num_variants = GameManagerGetNumVariants();
     GameManagerFinalize();
@@ -93,6 +99,7 @@ int HeadlessTest(ReadOnlyString game_name, int variant_id, long seed,
         for (int i = 0; i < num_variants; ++i) {
             error = TestOneVariant(game_name, i, seed);
             if (error) {
+                // TODO: cover this when we support mock games
                 break;
             }
         }

@@ -102,6 +102,11 @@ function(add_library_test target_name library_to_test)
         list(APPEND TEST_PROPERTIES TIMEOUT 60) # 60 seconds
     endif()
 
+    # Unit tests run single-threaded. Without this, OpenMP code under test
+    # starts one thread per core in every test process, and `ctest -j`
+    # oversubscribes the CPU. See docs/unit_testing_conventions.md, Section 6.
+    list(APPEND TEST_PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
+
     # 6. Discover tests and apply the dynamically built properties
     include(GoogleTest)
     gtest_discover_tests(${target_name}
@@ -126,9 +131,13 @@ add_subdirectory(libs)
 
 # Discover all tests for gamesman_test
 include(GoogleTest)
+# Each test runs in its own process. Without this, OpenMP starts one thread per
+# core in every process, so `ctest -j` oversubscribes the CPU and solver tests
+# slow down far past their timeout.
 gtest_discover_tests(gamesman_test
     PROPERTIES
     LABELS "unit"
     LABELS "gamesman_core"
+    ENVIRONMENT "OMP_NUM_THREADS=1"
     TIMEOUT 60
 )

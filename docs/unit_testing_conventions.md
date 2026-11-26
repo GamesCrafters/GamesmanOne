@@ -51,5 +51,57 @@ Always aim to test the boundaries and limitations of the API's contract to ensur
 * **Duplicates and Idempotency**: Verify the behavior when identical inputs or operations are submitted multiple times. Ensure this does not result in duplicated internal state, memory corruption, or unintended side effects.
 * **Initialization and Lifecycle**: Confirm that newly initialized objects are structurally sound and in their correct default state before any operations occur, and that state behaves predictably throughout the object's entire lifecycle.
 
-## 5. Notes
-Unit tests should be fast, single-threaded, and deterministic. MT-safety tests belong to a different category that should not be included in unit testing.
+## 5. Process Isolation and Coverage
+Run tests in the test process itself. Do not fork a child process unless there is no other way to test the behavior.
+
+**Why:** gtest death tests (`EXPECT_EXIT`, `EXPECT_DEATH`) run the test body in a child process. If the child ends with `_Exit` or a crash, it skips the exit handlers that write coverage data (gcov and LLVM profiles alike), so none of the code it ran is counted. Forking a process that already has OpenMP or other threads running is also unsafe.
+
+* **Restore global state instead of forking.** Most process-wide state can be saved in `SetUp()` and restored in `TearDown()`:
+  * **`stdout`/`stderr`:** save the descriptor with `dup()` and put it back with `dup2()`. If the stream may have been closed (for example by a failed `freopen`), reopen it on `/dev/fd/<saved fd>` in append mode, so a log file the runner writes to is not truncated.
+  * **Working directory:** save it with `std::filesystem::current_path()` and restore it in `TearDown()`. Any test that writes relative paths should first change into its own temporary directory.
+  * **Global modules** (current game, solver, database manager): call the module's finalize function in `TearDown()`, and between iterations when a test loops over inputs.
+  * **File permissions:** restore any permissions a test removed before deleting its temporary directory.
+* **Don't assert while output is redirected.** gtest prints assertion failures to `stdout`. Restore the stream first, then assert on the captured results.
+* **Pass whether tests run in one process or many.** Under ctest each discovered test runs in its own process, but `./<test_binary>` runs every test in one process. Tests must pass both ways, which is why global state is cleaned up after each test.
+* **Use death tests only as a last resort:** when a crash, abort, or exit *is* the documented behavior, or when the state really cannot be restored. If you use one:
+  * Name the suite `...DeathTest`.
+  * Add a comment explaining why the test cannot run in the test process.
+  * Expect no coverage from the child.
+  * Use the default `"fast"` death-test style. The `"threadsafe"` style starts the test over in a new process, which reruns `SetUp()` with a different process ID, so the parent and child end up using different per-process temporary paths.
+* **Make temporary paths unique across the whole machine.** Build them from the suite name, test name, and process ID, and replace characters that are unsafe in file names (parameterized test names contain `/`). For example, `gamesman_<module>_test_<Suite>_<Test>_<pid>` under `std::filesystem::temp_directory_path()`.
+
+## 6. Threads in Unit Tests
+Unit tests must be fast, single-threaded, and deterministic.
+
+* **Don't create threads in a unit test.** Don't use `#pragma omp parallel`, a `num_threads` clause, `omp_set_num_threads(n > 1)`, `std::thread`, `std::async`, or `pthread_create` in unit test code. Tests that need more than one thread belong in the concurrency category (Section 7).
+* **Code under test may use OpenMP internally**, but it runs on one thread. Every unit test executable runs with `OMP_NUM_THREADS=1`, set through the ctest `ENVIRONMENT` property. Otherwise each test process starts one OpenMP thread per core, and under `ctest -j` the CPU is oversubscribed so badly that cheap tests time out.
+* **Don't override the thread limit.** Unit tests must not raise the OpenMP thread count, call `omp_set_dynamic`, or depend on `omp_get_num_procs()`.
+* **Don't assert on results that depend on thread count.** Whether a result is the same for every thread count is a concurrency-test question.
+* **Keep workloads small.** The default ctest timeout is 60 seconds per test. Choose the smallest inputs that still exercise the code, such as the smallest game variants, and avoid loops that re-run expensive operations such as solver tests many times.
+
+## 7. Test Categories
+Tests are split by category into separate executables, so each category can have its own ctest properties.
+
+| Category | Location | ctest label | Threads | Run with |
+|---|---|---|---|---|
+| Unit | `tests/unit/` | `unit` | 1 (`OMP_NUM_THREADS=1`) | `ctest -L unit -j<N>` |
+| Concurrency | `tests/concurrency/` | `concurrency` | Declared explicitly in each test | `ctest -L concurrency` |
+
+Concurrency tests mirror the unit tree (for example, `tests/concurrency/core/` for code in `src/core/`). Each executable is declared with `add_executable` and registered with `gtest_add_tests`, so per-test properties such as `PROCESSORS` can be set at configure time. See `tests/concurrency/core/CMakeLists.txt` for an example.
+
+**Rules for concurrency tests:**
+* **Separate executables.** Concurrency tests never share an executable with unit tests, so unit-test settings (`OMP_NUM_THREADS=1`) cannot affect them and their threads cannot slow down unit runs.
+* **Declare thread counts explicitly.** Use a `num_threads(n)` clause with `omp_set_dynamic(0)`, or create exactly `n` `std::thread`s. Don't rely on the OpenMP default or on environment variables.
+* **Tell ctest how many cores each test uses.** Set the `PROCESSORS` property to the test's thread count so `ctest -j` does not oversubscribe. Use `RUN_SERIAL` for tests that should have the whole machine.
+* **Skip when there aren't enough cores.** Call `GTEST_SKIP()` when the machine has fewer cores than the test needs. Don't silently run with fewer threads.
+* **Make every wait time out.** Any spin or wait must give up after a deadline, so a bug fails the test instead of hanging it until the ctest timeout. Never use `sleep` to make threads happen in a particular order.
+* **Assert invariants that hold for every interleaving.** Examples: final counts, no lost updates, uniqueness of IDs. To expose rare races, repeat the operation several times with a fixed seed rather than once.
+* **Write them to run under ThreadSanitizer.** They should be clean under the `ci-tsan` CMake preset.
+
+**Remaining migration:** these unit test files still contain test cases that create threads with `std::thread`. Their threaded cases should move into concurrency executables, leaving the single-threaded cases in the unit tree:
+* `tests/unit/core/db/database_test.cpp`: 20 `Component...` cases that call `RunConcurrentRecordWorkers` or `RunConcurrentRecordHistory`.
+* `tests/unit/core/data_structures/concurrent_bitset_test.cpp`: 5 `Concurrent...` cases.
+* `tests/unit/core/db/arraydb/atomic_record_array_test.cpp`: 5 `Concurrent...` cases.
+* `tests/unit/core/db/arraydb/atomic_record_test.cpp`: 6 `Concurrent...` cases.
+
+Any other unit test later found to create threads should move to the concurrency category rather than get an exception.
