@@ -139,6 +139,8 @@ int GameManagerSetVariant(int variant_id) {
 }
 
 void GameManagerFinalize(void) {
-    current_game->Finalize();
-    current_game = NULL;
+    if (current_game) {
+        current_game->Finalize();
+        current_game = NULL;
+    }
 }
