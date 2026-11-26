@@ -42,6 +42,21 @@ extern "C" {
 #include "games/game_list.h"
 }
 
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define HAS_ASAN 1
+#endif
+#elif defined(__SANITIZE_ADDRESS__)
+#define HAS_ASAN 1
+#endif
+
+#ifdef HAS_ASAN
+extern "C" const char *__asan_default_options() {
+    // Allows malloc to return NULL on huge allocations instead of crashing
+    return "allocator_may_return_null=1";
+}
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -173,13 +188,11 @@ TEST_F(HeadlessTestTest, MultiVariantGameSmallVariantsPass) {
 
 TEST_F(HeadlessTestTest, SameSeedGivesSameResult) {
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    int first =
-        HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
-                     kStandardVerbosity);
+    int first = HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
+                             kStandardVerbosity);
     GameManagerFinalize();
-    int second =
-        HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
-                     kStandardVerbosity);
+    int second = HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
+                              kStandardVerbosity);
 
     EXPECT_EQ(first, kSuccess);
     EXPECT_EQ(second, first);
