@@ -897,6 +897,23 @@ class DatabaseTest : public ::testing::TestWithParam<DatabaseImplementation> {
         }                                                                    \
     } while (false)
 
+// Distinct logical patterns expose both buffer aliasing and offset mistakes.
+inline std::vector<ExpectedRecord> SegmentStorageRecords(int variant) {
+    std::vector<ExpectedRecord> records;
+    records.reserve(static_cast<size_t>(kSegmentSize));
+    for (int64_t offset = 0; offset < kSegmentSize; ++offset) {
+        const int index = static_cast<int>(offset);
+        const int remoteness =
+            offset == 0 ? 0
+            : offset + 1 == kSegmentSize
+                ? kRemotenessMax
+                : (37 * index + 83 * variant) % (kRemotenessMax + 1);
+        records.push_back(
+            {kLegalValues[(index + variant) % kNumValues], remoteness});
+    }
+    return records;
+}
+
 // Register further implementations here; assertions use only Database members.
 inline const auto kDatabaseImplementations =
     ::testing::Values(DatabaseImplementation{&kArrayDb, "ArrayDb"},
