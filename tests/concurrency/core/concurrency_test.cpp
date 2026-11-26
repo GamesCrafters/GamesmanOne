@@ -141,7 +141,9 @@ TEST(ConcurrentInt64Test, IdempotentConcurrentWrites) {
 
     omp_set_dynamic(0);
 #pragma omp parallel num_threads(GM_NUM_CPUS)
-    { ConcurrentInt64Store(&ci64, target_val); }
+    {
+        ConcurrentInt64Store(&ci64, target_val);
+    }
 
     EXPECT_EQ(ConcurrentInt64Load(&ci64), target_val);
 }
@@ -243,6 +245,6 @@ TEST(OpenMpThreadUtilitiesTest, UniqueThreadIdsInParallelRegion) {
     }
 }
 
-#else  // Tests for single-threaded build
-
+// The single-threaded build creates no threads, so this file has no tests for
+// it. Its behavior is covered in tests/unit/core/concurrency_test.cpp.
 #endif  // _OPENMP
