@@ -45,6 +45,7 @@ int HeadlessGetVerbosity(bool verbose, bool quiet);
  *
  * @details Creates parent directories as needed and opens the file in write
  * mode, truncating an existing file. Requests line buffering on `stdout`.
+ * If the file cannot be opened, `stdout` is left unchanged and remains usable.
  *
  * @param[in] path Output file path, or `NULL` to keep using the current
  * `stdout`.

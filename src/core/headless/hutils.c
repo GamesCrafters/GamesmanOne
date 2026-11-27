@@ -98,7 +98,19 @@ int HeadlessRedirectOutput(const char *path) {
         return error;
     }
 
+    // freopen() closes stdout before it opens the new file, so a failed
+    // freopen() leaves stdout closed for the rest of the process. Open the
+    // file first so that the common failures (the path is a directory, a
+    // parent is not a directory, permission denied) leave stdout untouched.
+    FILE *probe = GuardedFopen(path, "w");
+    if (probe == NULL) {
+        fprintf(stderr, "HeadlessRedirectOutput: failed to redirect output\n");
+        return kFileSystemError;
+    }
+    GuardedFclose(probe);
+
     if (!GuardedFreopen(path, "w", stdout)) {
+        // Only reachable if the file system changed since the probe above.
         fprintf(stderr, "HeadlessRedirectOutput: failed to redirect output\n");
         return kFileSystemError;
     }
