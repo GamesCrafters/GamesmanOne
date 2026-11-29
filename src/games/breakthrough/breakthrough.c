@@ -46,7 +46,7 @@
 //   BREAKTHROUGH_NO_FAST_CHILDREN  no fast child generation (also no mirror)
 //   BREAKTHROUGH_NO_MIRROR         no left-right mirror symmetry
 //   BREAKTHROUGH_NO_COLOR_SWAP     no color-swap symmetry (flip + swap o and x)
-// Finer tiers apply only to the boards in kVariantFineTiers. For benchmarks:
+// Finer tiers apply only to the boards marked fine_tiers in kBoards. For benchmarks:
 //   BREAKTHROUGH_FINE_TIERS_ALL    finer tiers on every board
 //   BREAKTHROUGH_NO_FINE_TIERS     no finer tiers
 #ifdef BREAKTHROUGH_NO_FAST_CHILDREN
@@ -262,20 +262,61 @@ static const char kX = 'x';
 /** Turn values: 1 = 'o' (moves first), 2 = 'x'. */
 static const char kPlayerPiece[3] = {'-', 'o', 'x'};
 
-/** Variant table. Choice names are cols x rows, as in GamesmanPy. */
+/**
+ * Board list, in presentation order. The index is the variant id AND the
+ * database folder name (data/breakthrough/<id>), so NEVER reorder or remove
+ * entries; only append. "CxR_pP" = C columns, R rows, P rows of pawns per side.
+ * Every board keeps at least one empty row between the sides (R >= 2P + 1).
+ * Changing a board's fine_tiers makes its saved database unreadable.
+ */
+typedef struct {
+    int cols, rows, pawn_rows;
+    bool fine_tiers;  // Split tiers by goal-row groups (big boards only).
+} BreakthroughBoard;
+
+static const BreakthroughBoard kBoards[] = {
+    // 0-5: original boards.
+    {3, 4, 1, false}, {3, 5, 2, false}, {4, 5, 2, false},
+    {4, 6, 2, false}, {5, 5, 2, false}, {5, 6, 2, true},
+    // 6-13: 1 pawn row, 2 columns, rows 3-10.
+    {2, 3, 1, false}, {2, 4, 1, false}, {2, 5, 1, false}, {2, 6, 1, false},
+    {2, 7, 1, false}, {2, 8, 1, false}, {2, 9, 1, false}, {2, 10, 1, false},
+    // 14-20: 1 pawn row, 3 columns, rows 3 and 5-10 (3x4 is board 0).
+    {3, 3, 1, false}, {3, 5, 1, false}, {3, 6, 1, false}, {3, 7, 1, false},
+    {3, 8, 1, false}, {3, 9, 1, false}, {3, 10, 1, false},
+    // 21-26: 2 pawn rows, 2 columns, rows 5-10.
+    {2, 5, 2, false}, {2, 6, 2, false}, {2, 7, 2, false},
+    {2, 8, 2, false}, {2, 9, 2, false}, {2, 10, 2, false},
+    // 27-30: 2 pawn rows, 3 columns, rows 6-9 (3x5 is board 1).
+    {3, 6, 2, false}, {3, 7, 2, false}, {3, 8, 2, false}, {3, 9, 2, false},
+    // 31-36: 3 pawn rows: 2 columns rows 7-10, 3 columns rows 7-8.
+    {2, 7, 3, false}, {2, 8, 3, false}, {2, 9, 3, false}, {2, 10, 3, false},
+    {3, 7, 3, false}, {3, 8, 3, false},
+    // 37-38: 4 pawn rows, 2 columns, rows 9-10.
+    {2, 9, 4, false}, {2, 10, 4, false},
+};
+
+/** Names shown in menus; same order as kBoards. */
 static ConstantReadOnlyString kBreakthroughSizeChoices[] = {
     "3x4", "3x5", "4x5", "4x6", "5x5", "5x6",
+    "2x3_p1", "2x4_p1", "2x5_p1", "2x6_p1",
+    "2x7_p1", "2x8_p1", "2x9_p1", "2x10_p1",
+    "3x3_p1", "3x5_p1", "3x6_p1", "3x7_p1", "3x8_p1", "3x9_p1", "3x10_p1",
+    "2x5_p2", "2x6_p2", "2x7_p2", "2x8_p2", "2x9_p2", "2x10_p2",
+    "3x6_p2", "3x7_p2", "3x8_p2", "3x9_p2",
+    "2x7_p3", "2x8_p3", "2x9_p3", "2x10_p3", "3x7_p3", "3x8_p3",
+    "2x9_p4", "2x10_p4",
 };
-static const int kVariantCols[] = {3, 3, 4, 4, 5, 5};
-static const int kVariantRows[] = {4, 5, 5, 6, 5, 6};
-static const int kVariantPawnRows[] = {1, 2, 2, 2, 2, 2};
-// Boards that use finer tiers. Changing one makes its saved database unreadable.
-static const bool kVariantFineTiers[] = {false, false, false, false, false,
-                                         true};
+
+enum { kNumBoards = (int)(sizeof(kBoards) / sizeof(kBoards[0])) };
+_Static_assert(sizeof(kBreakthroughSizeChoices) /
+                       sizeof(kBreakthroughSizeChoices[0]) ==
+                   kNumBoards,
+               "kBoards and kBreakthroughSizeChoices must have the same size");
 
 static const GameVariantOption kBreakthroughSize = {
     .name = "size",
-    .num_choices = 6,
+    .num_choices = kNumBoards,
     .choices = kBreakthroughSizeChoices,
 };
 
@@ -342,29 +383,34 @@ static const GameVariant *BreakthroughGetCurrentVariant(void) {
 }
 
 /**
- * @brief Switches to board size SELECTION (0 = 3x4, 1 = 3x5, 2 = 4x5,
- * 3 = 4x6, 4 = 5x5, 5 = 5x6) and sets the board dimensions used by the hash.
+ * @brief Switches to board SELECTION (an index into kBoards) and sets the
+ * board dimensions used by the hash.
  */
 static int BreakthroughSetVariantOption(int option, int selection) {
     // There is only one option, and the selection must be in range.
-    if (option != 0 || selection < 0 ||
-        selection >= kBreakthroughSize.num_choices) {
+    if (option != 0 || selection < 0 || selection >= kNumBoards) {
+        return kRuntimeError;
+    }
+
+    const BreakthroughBoard *board = &kBoards[selection];
+    // Every board must fit the fixed-size arrays and keep a gap row.
+    if (board->rows < 2 * board->pawn_rows + 1 || board->cols > kColsMax ||
+        board->rows * board->cols > kBoardSizeMax ||
+        board->pawn_rows * board->cols > kPawnsMax) {
         return kRuntimeError;
     }
 
     breakthrough_variant_option_selections[0] = selection;
-    cols = kVariantCols[selection];
-    rows = kVariantRows[selection];
+    cols = board->cols;
+    rows = board->rows;
     board_size = rows * cols;
-    num_pawns = kVariantPawnRows[selection] * cols;
+    num_pawns = board->pawn_rows * cols;
 #if defined(BREAKTHROUGH_NO_FINE_TIERS)
     fine_tiers = false;
-    (void)kVariantFineTiers;
 #elif defined(BREAKTHROUGH_FINE_TIERS_ALL)
     fine_tiers = true;
-    (void)kVariantFineTiers;
 #else
-    fine_tiers = kVariantFineTiers[selection];
+    fine_tiers = board->fine_tiers;
 #endif
 
     InitHashTables();
