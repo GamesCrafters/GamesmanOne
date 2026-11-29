@@ -4,8 +4,10 @@
 #   scripts/solve.sh <game> <variant> [options]
 #   e.g. scripts/solve.sh breakthrough 34
 #
-# Run on a Savio login node, from the GamesmanOne folder, after building
-# bin/gamesman. Connect with "ssh -A" so Savio can use your nyc key.
+# Solve on a Savio login node (or inside a job with --local), from the
+# GamesmanOne folder, after building bin/gamesman.
+# Upload from a computer that can reach nyc (Savio cannot; your Mac on the
+# VPN can): --fetch --upload-only pulls the solved board from Savio first.
 #
 # Steps:
 #   1. Solve on a compute node (waits for the job to finish).
@@ -20,25 +22,28 @@
 #   --force         replace the board on nyc (the old copy is kept as .bak)
 #   --local         solve on this machine instead of submitting a Savio job
 #                   (used inside batch jobs such as bt_all.sbatch)
+#   --fetch         first copy the solved board from Savio (SAVIO, SAVIO_DATA)
+#                   into DATA here; use with --upload-only on your Mac
 #   --time HH:MM:SS job time limit (default 02:00:00)
 #
 # Settings: ~/.gamesman_solve.conf (see scripts/solve.conf.example).
 
 set -euo pipefail
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 die() { echo "solve.sh: $*" >&2; exit 1; }
 
 # ---- Arguments ----
 [ $# -ge 2 ] || usage
 GAME=$1; VARIANT=$2; shift 2
-DO_SOLVE=1; DO_UPLOAD=1; FORCE=0; LOCAL=0; TIME=02:00:00
+DO_SOLVE=1; DO_UPLOAD=1; FORCE=0; LOCAL=0; FETCH=0; TIME=02:00:00
 while [ $# -gt 0 ]; do
     case $1 in
         --no-upload) DO_UPLOAD=0 ;;
         --upload-only) DO_SOLVE=0 ;;
         --force) FORCE=1 ;;
         --local) LOCAL=1 ;;
+        --fetch) FETCH=1 ;;
         --time) TIME=$2; shift ;;
         *) usage ;;
     esac
@@ -57,9 +62,15 @@ source "$CONF"
 : "${NYC:?set NYC in $CONF}"
 : "${NYC_GAMESMAN:=GamesmanOne}"   # GamesmanOne folder on nyc, from its home
 : "${TRANSFER_HOST:=}"             # e.g. dtn.brc.berkeley.edu; empty = here
+: "${SAVIO:=savio}"                # ssh name of Savio (for --fetch)
+: "${SAVIO_DATA:=}"                # DATA folder on Savio (for --fetch)
 
 [ -x bin/gamesman ] || die "run from the GamesmanOne folder after building bin/gamesman"
 DIR="$DATA/$GAME/$VARIANT"
+# Reuse one ssh connection per host for 10 minutes, so a password (Savio) is
+# asked once even when uploading many boards in a row.
+SSH_OPTS=(-o ConnectTimeout=10 -o ControlMaster=auto -o ControlPersist=10m
+          -o "ControlPath=$HOME/.ssh/cm-%r@%h-%p")
 mkdir -p logs
 LOG="logs/${GAME}_${VARIANT}.log"
 
@@ -102,6 +113,16 @@ if [ $DO_SOLVE = 1 ]; then
     printf '%d:%02d:%02d\n' $((ELAPSED/3600)) $((ELAPSED%3600/60)) $((ELAPSED%60)) > "$DIR/.solve_time"
 fi
 
+# ---- Fetch from Savio (when uploading from another computer) ----
+if [ $FETCH = 1 ]; then
+    [ -n "$SAVIO_DATA" ] || die "set SAVIO_DATA in $CONF to use --fetch"
+    mkdir -p "$DATA/$GAME"
+    echo "Fetching $GAME $VARIANT from $SAVIO"
+    rsync -a --exclude analysis -e "ssh ${SSH_OPTS[*]}" \
+        "$SAVIO:$SAVIO_DATA/$GAME/$VARIANT" "$DATA/$GAME/" \
+        || die "could not fetch $SAVIO:$SAVIO_DATA/$GAME/$VARIANT"
+fi
+
 # ---- 2. Check the solve ----
 [ -d "$DIR" ] || die "$DIR does not exist; solve it first"
 [ -z "$(find "$DIR" -name '*.tmp' -print -quit)" ] || die "$DIR has unfinished .tmp files"
@@ -113,9 +134,9 @@ echo "Solved: $GAME $VARIANT, start position = $VALUE"
 
 # ---- 3. Copy to nyc ----
 # Runs a bash script (given on stdin) on nyc, whatever nyc's login shell is.
-on_nyc() { ssh -o BatchMode=yes "$NYC" bash -s -- "$@"; }
+on_nyc() { ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$NYC" bash -s -- "$@"; }
 REMOTE="$NYC_GAMESMAN/data/$GAME/$VARIANT"
-echo true | on_nyc || die "cannot ssh to $NYC (did you connect to Savio with ssh -A?)"
+echo true | on_nyc || die "cannot reach $NYC (Savio cannot; run the upload from your Mac on the VPN with --fetch)"
 if echo 'test -e "$1"' | on_nyc "$REMOTE"; then
     [ $FORCE = 1 ] || die "$REMOTE already exists on nyc; rerun with --force to replace it"
     BAK="$REMOTE.bak.$(date +%Y%m%d-%H%M%S)"
@@ -124,7 +145,7 @@ if echo 'test -e "$1"' | on_nyc "$REMOTE"; then
 fi
 echo 'mkdir -p "$1"' | on_nyc "$NYC_GAMESMAN/data/$GAME"
 # No slash after $DIR: rsync creates data/<game>/<variant> on nyc.
-RSYNC=(rsync -a --exclude analysis "$DIR" "$NYC:$NYC_GAMESMAN/data/$GAME/")
+RSYNC=(rsync -a --exclude analysis -e "ssh ${SSH_OPTS[*]}" "$DIR" "$NYC:$NYC_GAMESMAN/data/$GAME/")
 echo "Copying $DIR to $NYC"
 if [ -n "$TRANSFER_HOST" ]; then
     ssh -A -o BatchMode=yes "$TRANSFER_HOST" "$(printf '%q ' "${RSYNC[@]}")"
@@ -134,8 +155,8 @@ fi
 
 # ---- 4. Check the copy ----
 # Prints "<files> files, <bytes> bytes" for folder $1, skipping analysis/.
-SIZE_SCRIPT='find "$1" -type f ! -path "*/analysis/*" -printf "%s\n" |
-    awk "{n++; s+=\$1} END {printf \"%d files, %d bytes\n\", n, s}"'
+SIZE_SCRIPT='find "$1" -type f ! -path "*/analysis/*" -exec wc -c {} + |
+    awk "\$2 != \"total\" {n++; s+=\$1} END {printf \"%d files, %d bytes\n\", n, s}"'
 LOCAL=$(bash -c "$SIZE_SCRIPT" _ "$DIR")
 THERE=$(echo "$SIZE_SCRIPT" | on_nyc "$REMOTE")
 [ "$LOCAL" = "$THERE" ] || die "copy mismatch: Savio $LOCAL, nyc $THERE"
