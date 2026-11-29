@@ -18,24 +18,27 @@
 #   --no-upload     only solve and check (steps 1-2)
 #   --upload-only   skip the solve; publish a board that is already solved
 #   --force         replace the board on nyc (the old copy is kept as .bak)
+#   --local         solve on this machine instead of submitting a Savio job
+#                   (used inside batch jobs such as bt_all.sbatch)
 #   --time HH:MM:SS job time limit (default 02:00:00)
 #
 # Settings: ~/.gamesman_solve.conf (see scripts/solve.conf.example).
 
 set -euo pipefail
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 die() { echo "solve.sh: $*" >&2; exit 1; }
 
 # ---- Arguments ----
 [ $# -ge 2 ] || usage
 GAME=$1; VARIANT=$2; shift 2
-DO_SOLVE=1; DO_UPLOAD=1; FORCE=0; TIME=02:00:00
+DO_SOLVE=1; DO_UPLOAD=1; FORCE=0; LOCAL=0; TIME=02:00:00
 while [ $# -gt 0 ]; do
     case $1 in
         --no-upload) DO_UPLOAD=0 ;;
         --upload-only) DO_SOLVE=0 ;;
         --force) FORCE=1 ;;
+        --local) LOCAL=1 ;;
         --time) TIME=$2; shift ;;
         *) usage ;;
     esac
@@ -74,17 +77,26 @@ start_value() {
 if [ $DO_SOLVE = 1 ]; then
     COMMIT=$(git rev-parse --short HEAD)
     git diff --quiet HEAD -- src || COMMIT="$COMMIT-dirty"
-    echo "Solving $GAME $VARIANT on $SAVIO_PARTITION (commit $COMMIT), log: $LOG"
+    WHERE=$SAVIO_PARTITION; [ $LOCAL = 1 ] && WHERE="this node"
+    echo "Solving $GAME $VARIANT on $WHERE (commit $COMMIT), log: $LOG"
     START=$(date +%s)
-    # --wait: this script continues only once the job has ended.
-    sbatch --wait --parsable --job-name="solve_${GAME}_${VARIANT}" \
-        --account="$SAVIO_ACCOUNT" --partition="$SAVIO_PARTITION" \
-        --nodes=1 --exclusive --time="$TIME" --output="$LOG" \
-        --wrap="module purge; module load gcc/13.2.0
-                export OMP_NUM_THREADS=\$SLURM_CPUS_ON_NODE
-                MEM=\$(free -g | awk '/^Mem:/ {print int(\$2 * 0.9)}')
-                bin/gamesman solve $GAME $VARIANT --data-path=$DATA -M \$MEM" \
-        > /dev/null || die "solve job failed; see $LOG"
+    if [ $LOCAL = 1 ]; then
+        # Already on a compute node: solve here, with all cores and ~90% of RAM.
+        export OMP_NUM_THREADS=${SLURM_CPUS_ON_NODE:-$(nproc)}
+        MEM=$(free -g | awk '/^Mem:/ {print int($2 * 0.9)}')
+        bin/gamesman solve "$GAME" "$VARIANT" --data-path="$DATA" -M "$MEM" > "$LOG" 2>&1 \
+            || die "solve failed; see $LOG"
+    else
+        # --wait: this script continues only once the job has ended.
+        sbatch --wait --parsable --job-name="solve_${GAME}_${VARIANT}" \
+            --account="$SAVIO_ACCOUNT" --partition="$SAVIO_PARTITION" \
+            --nodes=1 --exclusive --time="$TIME" --output="$LOG" \
+            --wrap="module purge; module load gcc/13.2.0
+                    export OMP_NUM_THREADS=\$SLURM_CPUS_ON_NODE
+                    MEM=\$(free -g | awk '/^Mem:/ {print int(\$2 * 0.9)}')
+                    bin/gamesman solve $GAME $VARIANT --data-path=$DATA -M \$MEM" \
+            > /dev/null || die "solve job failed; see $LOG"
+    fi
     ELAPSED=$(( $(date +%s) - START ))
     echo "$COMMIT" > "$DIR/.solved_commit"
     printf '%d:%02d:%02d\n' $((ELAPSED/3600)) $((ELAPSED%3600/60)) $((ELAPSED%60)) > "$DIR/.solve_time"
