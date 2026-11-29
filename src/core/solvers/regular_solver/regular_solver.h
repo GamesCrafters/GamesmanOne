@@ -107,8 +107,9 @@ typedef struct RegularSolverApi {
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.
      */
-    int (*GenerateMoves)(Position position,
-                         Move moves[static kRegularSolverNumMovesMax]);
+    int (*GenerateMoves)(
+        Position position,
+        Move moves[ARRAY_PARAM_STATIC kRegularSolverNumMovesMax]);
 
     /**
      * @brief Returns the value of \p position if \p position is primitive.
@@ -217,7 +218,8 @@ typedef struct RegularSolverApi {
      */
     int (*GetCanonicalChildPositions)(
         Position position,
-        Position children[static kRegularSolverNumChildPositionsMax]);
+        Position
+            children[ARRAY_PARAM_STATIC kRegularSolverNumChildPositionsMax]);
 
     /**
      * @brief Stores an array of unique canonical parent positions of
@@ -244,7 +246,8 @@ typedef struct RegularSolverApi {
      */
     int (*GetCanonicalParentPositions)(
         Position position,
-        Position parents[static kRegularSolverNumParentPositionsMax]);
+        Position
+            parents[ARRAY_PARAM_STATIC kRegularSolverNumParentPositionsMax]);
 } RegularSolverApi;
 
 /** @brief Solver options for the Regular Solver. */

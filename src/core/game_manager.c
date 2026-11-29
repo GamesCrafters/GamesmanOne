@@ -37,6 +37,7 @@
 #include "games/game_list.h"
 
 static const Game *current_game;
+static const Game *const *test_games;
 
 // -----------------------------------------------------------------------------
 
@@ -46,30 +47,55 @@ const Game *const *GameManagerGetAllGames(void) {
 
 int GameManagerNumGames(void) { return GameListGetNumGames(); }
 
-const Game *GameManagerInitGame(ReadOnlyString game_name, void *aux) {
-    const Game *const *all_games = GameListGetAllGames();
-    for (int i = 0; all_games[i]; ++i) {
-        if (strcmp(game_name, all_games[i]->name) == 0) {
-            return GameManagerInitGameIndex(i, aux);
+void GameManagerSetTestGames(const Game *const *games) { test_games = games; }
+
+// Initializes `game` and makes it the current game on success.
+static const Game *InitGame(const Game *game, void *aux) {
+    int error = game->Init(aux);
+    if (error != kSuccess) {
+        fprintf(stderr,
+                "GameManagerInitGame: failed to initialize game [%s], "
+                "code %d.\n",
+                game->name, error);
+        return NULL;
+    }
+
+    return current_game = game;
+}
+
+// Returns the game named `game_name` in the `NULL`-terminated array `games`, or
+// `NULL` if `games` is `NULL` or contains no such game.
+static const Game *FindGame(const Game *const *games,
+                            ReadOnlyString game_name) {
+    if (!games) {
+        return NULL;
+    }
+
+    for (int i = 0; games[i]; ++i) {
+        if (strcmp(game_name, games[i]->name) == 0) {
+            return games[i];
         }
     }
 
     return NULL;
 }
 
-const Game *GameManagerInitGameIndex(int index, void *aux) {
-    assert(index >= 0 && index < GameManagerNumGames());
-    const Game *const *all_games = GameListGetAllGames();
-    int error = all_games[index]->Init(aux);
-    if (error != kSuccess) {
-        fprintf(stderr,
-                "GameManagerInitGameIndex: failed to initialize game [%s], "
-                "code %d.\n",
-                all_games[index]->name, error);
+const Game *GameManagerInitGame(ReadOnlyString game_name, void *aux) {
+    // Real games take precedence over test games with the same name.
+    const Game *game = FindGame(GameListGetAllGames(), game_name);
+    if (!game) {
+        game = FindGame(test_games, game_name);
+    }
+    if (!game) {
         return NULL;
     }
 
-    return current_game = all_games[index];
+    return InitGame(game, aux);
+}
+
+const Game *GameManagerInitGameIndex(int index, void *aux) {
+    assert(index >= 0 && index < GameManagerNumGames());
+    return InitGame(GameListGetAllGames()[index], aux);
 }
 
 const Game *GameManagerGetCurrentGame(void) { return current_game; }

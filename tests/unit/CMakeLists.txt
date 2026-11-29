@@ -123,6 +123,7 @@ function(add_library_test target_name library_to_test)
     )
 endfunction()
 
+add_subdirectory(common)
 add_subdirectory(core)
 add_subdirectory(games)
 add_subdirectory(libs)

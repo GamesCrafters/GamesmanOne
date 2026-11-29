@@ -30,4 +30,6 @@ add_library_test(concurrency_test common_flags
 add_library_test(game_manager_test gamesman_core
     SOURCES
     game_manager_test.cpp
+    EXTRA_LIBS
+    gamesman_mock_games
 )

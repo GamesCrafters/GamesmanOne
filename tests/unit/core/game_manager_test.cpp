@@ -9,7 +9,10 @@
  * state, so the fixture calls GameManagerFinalize() before and after every
  * test, and tests that loop over games finalize between iterations. Tests read
  * the current variant through the returned `Game` object and game_variant.h to
- * observe the effects of GameManagerSetVariant().
+ * observe the effects of GameManagerSetVariant(). Failure paths that no real
+ * game can trigger use the mock games in tests/common/games, which are
+ * registered with GameManagerSetTestGames() and unregistered when they go out
+ * of scope.
  *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -23,6 +26,10 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+#include "common/games/mock_game.h"
+#include "common/games/mock_game_graphs.h"
+#include "core/gamesman_memory_internal.h"
 
 extern "C" {
 #include "core/game_manager.h"
@@ -41,6 +48,21 @@ constexpr char kVariantGameName[] = "fsvp";
 
 // A name that no game uses.
 constexpr char kUnknownGameName[] = "no_such_game";
+
+// Internal name of the mock games used below.
+constexpr char kMockGameName[] = "mock_game_manager";
+
+using gamesman_test::MockGame;
+using gamesman_test::MockVariantOption;
+using gamesman_test::SetVariantOptionCall;
+using gamesman_test::TinyRegular;
+
+// Returns two variant options with three choices each, giving 9 variants.
+// Variant index = 3 * selection of option 0 + selection of option 1.
+std::vector<MockVariantOption> TwoByThreeOptions() {
+    return {MockVariantOption{"first", {"a", "b", "c"}},
+            MockVariantOption{"second", {"x", "y", "z"}}};
+}
 
 // ============================== Helpers =====================================
 
@@ -68,8 +90,14 @@ int CurrentVariantIndex() {
  */
 class GameManagerTest : public ::testing::Test {
    protected:
-    void SetUp() override { GameManagerFinalize(); }
-    void TearDown() override { GameManagerFinalize(); }
+    void SetUp() override {
+        GameManagerFinalize();
+        GameManagerSetTestGames(nullptr);
+    }
+    void TearDown() override {
+        GameManagerFinalize();
+        GameManagerSetTestGames(nullptr);
+    }
 };
 
 // ====================== GameManagerGetAllGames ===============================
@@ -396,6 +424,203 @@ TEST_F(GameManagerTest, FinalizeIsNoOpWithoutCurrentGame) {
     GameManagerFinalize();
     GameManagerFinalize();
     EXPECT_EQ(GameManagerGetCurrentGame(), nullptr);
+}
+
+// ======================== GameManagerSetTestGames ============================
+
+// Verifies that a registered test game can be initialized by name but is not
+// listed with the real games.
+TEST_F(GameManagerTest, TestGameIsFoundByNameButNotListed) {
+    const int num_games = GameManagerNumGames();
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
+
+    EXPECT_EQ(GameManagerInitGame(kMockGameName, nullptr), &mock.game());
+    EXPECT_EQ(GameManagerGetCurrentGame(), &mock.game());
+    EXPECT_EQ(GameManagerNumGames(), num_games);
+    EXPECT_EQ(FindGameIndex(kMockGameName), -1);
+}
+
+// Verifies that registering `NULL` removes the test games.
+TEST_F(GameManagerTest, SetTestGamesNullClearsRegistration) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
+    GameManagerSetTestGames(nullptr);
+
+    EXPECT_EQ(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+    EXPECT_EQ(GameManagerGetCurrentGame(), nullptr);
+}
+
+// Verifies that a real game takes precedence over a test game with the same
+// name.
+TEST_F(GameManagerTest, RealGameWinsNameClashWithTestGame) {
+    const int index = FindGameIndex(kNoVariantGameName);
+    ASSERT_GE(index, 0);
+    // Default graph: its contents do not matter here.
+    MockGame mock(kNoVariantGameName, {TinyRegular()});
+    mock.Register();
+
+    EXPECT_EQ(GameManagerInitGame(kNoVariantGameName, nullptr),
+              GameManagerGetAllGames()[index]);
+}
+
+// ===================== Initialization failure (mock) =========================
+
+// Verifies that a failing `Init` makes `GameManagerInitGame` return `NULL`
+// without setting a current game.
+TEST_F(GameManagerTest, InitFailureLeavesNoCurrentGame) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.faults().init_error = kGameInitFailureError;
+    mock.Register();
+
+    EXPECT_EQ(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+    EXPECT_EQ(GameManagerGetCurrentGame(), nullptr);
+}
+
+// Verifies that a failing `Init` leaves a previously loaded real game current.
+TEST_F(GameManagerTest, InitFailureKeepsPreviousCurrentGame) {
+    const Game *real = GameManagerInitGame(kNoVariantGameName, nullptr);
+    ASSERT_NE(real, nullptr);
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.faults().init_error = kGameInitFailureError;
+    mock.Register();
+
+    EXPECT_EQ(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+    EXPECT_EQ(GameManagerGetCurrentGame(), real);
+}
+
+// ===================== Variant selection failure (mock) ======================
+
+// Verifies that setting a variant applies one selection per option, in option
+// order.
+TEST_F(GameManagerTest, SetVariantAppliesEachOptionInOrder) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, TwoByThreeOptions());
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+    ASSERT_EQ(GameManagerGetNumVariants(), 9);
+
+    ASSERT_EQ(GameManagerSetVariant(7), kSuccess);
+    EXPECT_EQ(mock.selections(), (std::vector<int>{2, 1}));
+    const std::vector<SetVariantOptionCall> expected = {{0, 2, kSuccess},
+                                                        {1, 1, kSuccess}};
+    EXPECT_EQ(mock.set_variant_option_calls(), expected);
+}
+
+// Verifies that when an option fails to apply, every option is restored to its
+// previous selection and the error is returned.
+TEST_F(GameManagerTest, SetVariantRollsBackWhenAnOptionFails) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, TwoByThreeOptions());
+    mock.faults().set_variant_option_failures = {{{1, 1}, kRuntimeError}};
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+
+    EXPECT_EQ(GameManagerSetVariant(7), kRuntimeError);
+    EXPECT_EQ(mock.selections(), (std::vector<int>{0, 0}));
+    // Option 0 is applied, option 1 fails, and then both are restored.
+    const std::vector<SetVariantOptionCall> expected = {{0, 2, kSuccess},
+                                                        {1, 1, kRuntimeError},
+                                                        {0, 0, kSuccess},
+                                                        {1, 0, kSuccess}};
+    EXPECT_EQ(mock.set_variant_option_calls(), expected);
+    EXPECT_EQ(CurrentVariantIndex(), 0);
+}
+
+// Verifies that when restoring also fails, the error from the original failure
+// is returned and the game is left partly changed.
+TEST_F(GameManagerTest, SetVariantReturnsOriginalErrorWhenRestoreFails) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, TwoByThreeOptions());
+    // Different error codes tell the original failure from the restore failure.
+    mock.faults().set_variant_option_failures = {
+        {{1, 1}, kRuntimeError}, {{0, 0}, kIllegalGameVariantError}};
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+
+    EXPECT_EQ(GameManagerSetVariant(7), kRuntimeError);
+    // Restoring stops at the first option that fails.
+    const std::vector<SetVariantOptionCall> expected = {
+        {0, 2, kSuccess},
+        {1, 1, kRuntimeError},
+        {0, 0, kIllegalGameVariantError},
+    };
+    EXPECT_EQ(mock.set_variant_option_calls(), expected);
+    EXPECT_EQ(mock.selections(), (std::vector<int>{2, 0}));
+}
+
+// Verifies that a rollback restores the variant that was current before the
+// call, not the default variant.
+TEST_F(GameManagerTest, SetVariantRollsBackToNonDefaultVariant) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, TwoByThreeOptions());
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+    ASSERT_EQ(GameManagerSetVariant(5), kSuccess);  // Selections {1, 2}.
+    mock.faults().set_variant_option_failures = {{{1, 0}, kRuntimeError}};
+
+    EXPECT_EQ(GameManagerSetVariant(6), kRuntimeError);  // Selections {2, 0}.
+    EXPECT_EQ(mock.selections(), (std::vector<int>{1, 2}));
+    EXPECT_EQ(CurrentVariantIndex(), 5);
+}
+
+// Verifies that a game whose variant has no options accepts only variant 0
+// and reports exactly one variant.
+TEST_F(GameManagerTest, VariantWithNoOptionsAcceptsOnlyZero) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.game().GetCurrentVariant = []() -> const GameVariant * {
+        static const GameVariantOption kNoOptions[1] = {};
+        static const int kNoSelections[1] = {0};
+        static const GameVariant kVariant = {kNoOptions, kNoSelections};
+        return &kVariant;
+    };
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+
+    EXPECT_EQ(GameManagerGetNumVariants(), 1);
+    EXPECT_EQ(GameManagerSetVariant(0), kSuccess);
+    EXPECT_EQ(GameManagerSetVariant(1), kIllegalGameVariantError);
+    EXPECT_TRUE(mock.set_variant_option_calls().empty());
+}
+
+// Verifies that a game without a `GetCurrentVariant` function is treated as
+// having exactly one variant.
+TEST_F(GameManagerTest, MissingGetCurrentVariantMeansSingleVariant) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.game().GetCurrentVariant = nullptr;
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+
+    EXPECT_EQ(GameManagerGetNumVariants(), 1);
+    EXPECT_EQ(GameManagerSetVariant(0), kSuccess);
+    EXPECT_EQ(GameManagerSetVariant(1), kIllegalGameVariantError);
+    EXPECT_TRUE(mock.set_variant_option_calls().empty());
+}
+
+// Verifies that an allocation failure while saving the current selections is
+// reported before any option is changed.
+TEST_F(GameManagerTest, SetVariantReportsAllocationFailure) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, TwoByThreeOptions());
+    mock.Register();
+    ASSERT_NE(GameManagerInitGame(kMockGameName, nullptr), nullptr);
+
+    // Each selection array holds one int64_t per option, so a limit just below
+    // that size rejects the first array.
+    GamesmanSetAllocationLimitForTesting(2 * sizeof(int64_t) - 1);
+    const int error = GameManagerSetVariant(7);
+    const bool rejected = GamesmanResetAllocationLimitForTesting();
+
+    EXPECT_TRUE(rejected);
+    EXPECT_EQ(error, kMallocFailureError);
+    EXPECT_TRUE(mock.set_variant_option_calls().empty());
+    EXPECT_EQ(mock.selections(), (std::vector<int>{0, 0}));
 }
 
 }  // namespace

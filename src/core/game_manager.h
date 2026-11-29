@@ -46,12 +46,26 @@ const Game *const *GameManagerGetAllGames(void);
 int GameManagerNumGames(void);
 
 /**
+ * @brief Registers extra games that `GameManagerInitGame` can find by name but
+ * that `GameManagerGetAllGames` does not list.
+ *
+ * @details Intended for tests only, so that mock games can be loaded through
+ * the same code paths as real games without appearing in the list shown to
+ * users. Each call replaces the previous registration.
+ *
+ * @param[in] games `NULL`-terminated array of games that must remain valid
+ * while it is registered, or `NULL` to clear the registration.
+ */
+void GameManagerSetTestGames(const Game *const *games);
+
+/**
  * @brief Initializes the game whose internal name is `game_name` and makes it
  * the current game.
  *
  * @details Searches the array returned by `GameManagerGetAllGames` for a game
- * whose `name` field matches `game_name` exactly, then initializes it with
- * `GameManagerInitGameIndex`.
+ * whose `name` field matches `game_name` exactly, then the games registered
+ * with `GameManagerSetTestGames`. A game in the first array takes precedence
+ * over a test game with the same name.
  *
  * @note This function does not finalize the previous current game. Call
  * `GameManagerFinalize` first when switching games.

@@ -111,8 +111,9 @@ typedef struct TierSolverApi {
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.
      */
-    int (*GetChildTiers)(Tier tier,
-                         Tier child_tiers[static kTierSolverNumChildTiersMax]);
+    int (*GetChildTiers)(
+        Tier tier,
+        Tier child_tiers[ARRAY_PARAM_STATIC kTierSolverNumChildTiersMax]);
 
     /////////////////////////////////////////////////////////////
     /// Position Graph Construction Base Functions (Required) ///
@@ -180,7 +181,7 @@ typedef struct TierSolverApi {
      * function is not implemented.
      */
     int (*GenerateMoves)(TierPosition tier_position,
-                         Move moves[static kTierSolverNumMovesMax]);
+                         Move moves[ARRAY_PARAM_STATIC kTierSolverNumMovesMax]);
 
     /**
      * @brief Returns the resulting tier position after performing the given
@@ -358,7 +359,8 @@ typedef struct TierSolverApi {
      */
     int (*GetCanonicalChildPositions)(
         TierPosition tier_position,
-        TierPosition children[static kTierSolverNumChildPositionsMax]);
+        TierPosition
+            children[ARRAY_PARAM_STATIC kTierSolverNumChildPositionsMax]);
 
     /**
      * @brief Stores all unique canonical parent positions of \p child that
@@ -397,7 +399,7 @@ typedef struct TierSolverApi {
      */
     int (*GetCanonicalParentPositions)(
         TierPosition child, Tier parent_tier,
-        Position parents[static kTierSolverNumParentPositionsMax]);
+        Position parents[ARRAY_PARAM_STATIC kTierSolverNumParentPositionsMax]);
 
     /**
      * @brief Returns the number of unique positions that are symmetric to \p
@@ -450,7 +452,8 @@ typedef struct TierSolverApi {
      * @return \c kSuccess on success, or
      * @return non-zero error code on failure.
      */
-    int (*GetTierName)(Tier tier, char name[static kDbFileNameLengthMax + 1]);
+    int (*GetTierName)(Tier tier,
+                       char name[ARRAY_PARAM_STATIC kDbFileNameLengthMax + 1]);
 
     /**
      * @brief Maximum length of a position string not including the
