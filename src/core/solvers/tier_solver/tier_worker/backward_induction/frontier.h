@@ -33,10 +33,10 @@
 #ifndef GAMESMANONE_CORE_SOLVERS_TIER_SOLVER_TIER_WORKER_BACKWARD_INDUCTION_FRONTIER_H_
 #define GAMESMANONE_CORE_SOLVERS_TIER_SOLVER_TIER_WORKER_BACKWARD_INDUCTION_FRONTIER_H_
 
-#include <stdalign.h>
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/concurrency.h"
 #include "core/gamesman_memory.h"
 #include "core/types/base.h"
 #include "core/types/position_array.h"
@@ -97,8 +97,8 @@ typedef struct FrontierInternal {
  * with remoteness i.
  */
 typedef struct Frontier {
-    /** Cache-line-aligned frontier. */
-    alignas(GM_CACHE_LINE_SIZE) FrontierInternal f;
+    /** Frontier, cache-line-aligned if OpenMP is enabled. */
+    ALIGNAS_CACHE_LINE_IF_OMP FrontierInternal f;
 } Frontier;
 
 /**
