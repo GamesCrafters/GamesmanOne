@@ -45,6 +45,23 @@ FILE *GuardedFopen(const char *filename, const char *modes) {
     return f;
 }
 
+FILE *GuardedFopenForWrite(const char *filename, int flags) {
+    int fd =
+        open(filename, O_WRONLY | O_CREAT | O_TRUNC | flags, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        perror("open");
+        return NULL;
+    }
+
+    FILE *file = fdopen(fd, "wb");
+    if (file == NULL) {
+        perror("fdopen");
+        GuardedClose(fd);
+    }
+
+    return file;
+}
+
 FILE *GuardedFreopen(const char *filename, const char *modes, FILE *stream) {
     FILE *ret = freopen(filename, modes, stream);
     if (ret == NULL) {
@@ -61,6 +78,42 @@ int GuardedFclose(FILE *stream) {
     }
 
     return error;
+}
+
+int GuardedFseek(FILE *stream, long offset, int whence) {
+    int error = fseek(stream, offset, whence);
+    if (error != 0) {
+        perror("fseek");
+    }
+
+    return error;
+}
+
+int GuardedFread(void *ptr, size_t size, size_t count, FILE *stream,
+                 bool eof_ok) {
+    if (size == 0 || count == 0 || fread(ptr, size, count, stream) == count) {
+        return 0;
+    }
+
+    if (ferror(stream)) {
+        perror("fread");
+        return EOF;
+    }
+    if (eof_ok) {
+        return 0;
+    }
+
+    fputs("fread: unexpected end of file\n", stderr);
+    return EOF;
+}
+
+int GuardedFwrite(const void *ptr, size_t size, size_t count, FILE *stream) {
+    if (size == 0 || count == 0 || fwrite(ptr, size, count, stream) == count) {
+        return 0;
+    }
+
+    perror("fwrite");
+    return EOF;
 }
 
 int GuardedOpen(const char *filename, int flags, ...) {

@@ -77,3 +77,4 @@ __pycache__/
 
 # Python venv
 .venv
+logs/
