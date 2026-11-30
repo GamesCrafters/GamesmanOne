@@ -243,6 +243,32 @@ TEST(GamesmanAllocatorAllocateTest, ValidSizeReturnsNonNullPointer) {
     GamesmanAllocatorRelease(allocator);
 }
 
+// Verifies that an allocator with default alignment returns addresses that are
+// aligned for any fundamental type, regardless of the requested size.
+TEST(GamesmanAllocatorAllocateTest, AllocationRespectsDefaultAlignment) {
+#ifdef _OPENMP
+    constexpr size_t kExpectedAlignment = GM_CACHE_LINE_SIZE;
+#else
+    constexpr size_t kExpectedAlignment = alignof(max_align_t);
+#endif  // _OPENMP
+    GamesmanAllocator *allocator = GamesmanAllocatorCreate(nullptr);
+    ASSERT_NE(allocator, nullptr);
+
+    for (size_t size : {1, 8, 16, 24, 100, 4096}) {
+        void *ptr = GamesmanAllocatorAllocate(allocator, size);
+        EXPECT_NE(ptr, nullptr) << "size " << size;
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(ptr) % kExpectedAlignment, 0u)
+            << "size " << size;
+
+        // Touch every byte so that sanitizers can detect a short allocation.
+        if (ptr) std::memset(ptr, 0xAB, size);
+        GamesmanAllocatorDeallocate(allocator, ptr);
+    }
+    EXPECT_EQ(GamesmanAllocatorGetRemainingPoolSize(allocator), SIZE_MAX);
+
+    GamesmanAllocatorRelease(allocator);
+}
+
 // Verifies that the memory address returned strictly adheres to the alignment
 // specified during creation.
 TEST(GamesmanAllocatorAllocateTest, AllocationRespectsCustomAlignment) {
