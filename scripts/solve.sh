@@ -21,7 +21,7 @@
 #   --upload-only   skip the solve; publish a board that is already solved
 #   --force         replace the board on nyc (the old copy is kept as .bak)
 #   --local         solve on this machine instead of submitting a Savio job
-#                   (used inside batch jobs such as bt_all.sbatch)
+#                   (used inside batch jobs such as breakthrough/bt_all.sbatch)
 #   --fetch         first copy the solved board from Savio (SAVIO, SAVIO_DATA)
 #                   into DATA here; use with --upload-only on your Mac
 #   --time HH:MM:SS job time limit (default 02:00:00)

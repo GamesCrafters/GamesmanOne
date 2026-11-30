@@ -6,8 +6,8 @@
 # out of time, just submit it again.
 #
 # Usage (Savio login node, from the GamesmanOne folder, after building):
-#   mkdir -p logs && sbatch scripts/bt_all.sbatch
-#   sbatch --export=ALL,BOARDS="6 7 8" scripts/bt_all.sbatch   # only some
+#   mkdir -p logs && sbatch src/games/breakthrough/bt_all.sbatch
+#   sbatch --export=ALL,BOARDS="6 7 8" src/games/breakthrough/bt_all.sbatch   # only some
 #
 # Then publish every solved board to nyc (login node, connected with ssh -A):
 #   for id in $(seq 6 38); do scripts/solve.sh breakthrough $id --upload-only; done
