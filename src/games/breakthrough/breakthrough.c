@@ -247,7 +247,7 @@ const Game kBreakthrough = {
 // Constants and global state
 
 enum {
-    kBoardSizeMax = 36,  // Room for boards up to 6 x 6.
+    kBoardSizeMax = 40,  // Room for boards up to 4 x 10 (and 6 x 6).
     kColsMax = 6,
     kPawnsMax = 18,  // Three rows of pawns on a 6-wide board.
     kStraight = 0,
@@ -294,6 +294,14 @@ static const BreakthroughBoard kBoards[] = {
     {3, 7, 3, false}, {3, 8, 3, false},
     // 37-38: 4 pawn rows, 2 columns, rows 9-10.
     {2, 9, 4, false}, {2, 10, 4, false},
+    // 39-40: more 2-pawn-row boards (tests of the odd/even rows pattern).
+    {3, 10, 2, true}, {4, 7, 2, true},
+    // 41-48: 1 pawn row, 4 columns, rows 3-10.
+    {4, 3, 1, false}, {4, 4, 1, false}, {4, 5, 1, false}, {4, 6, 1, false},
+    {4, 7, 1, false}, {4, 8, 1, false}, {4, 9, 1, false}, {4, 10, 1, false},
+    // 49-53: 1 pawn row, 5 columns, rows 3-7.
+    {5, 3, 1, false}, {5, 4, 1, false}, {5, 5, 1, false}, {5, 6, 1, false},
+    {5, 7, 1, false},
 };
 
 /** Names shown in menus; same order as kBoards. */
@@ -306,6 +314,10 @@ static ConstantReadOnlyString kBreakthroughSizeChoices[] = {
     "3x6_p2", "3x7_p2", "3x8_p2", "3x9_p2",
     "2x7_p3", "2x8_p3", "2x9_p3", "2x10_p3", "3x7_p3", "3x8_p3",
     "2x9_p4", "2x10_p4",
+    "3x10_p2", "4x7_p2",
+    "4x3_p1", "4x4_p1", "4x5_p1", "4x6_p1", "4x7_p1", "4x8_p1", "4x9_p1",
+    "4x10_p1",
+    "5x3_p1", "5x4_p1", "5x5_p1", "5x6_p1", "5x7_p1",
 };
 
 enum { kNumBoards = (int)(sizeof(kBoards) / sizeof(kBoards[0])) };
