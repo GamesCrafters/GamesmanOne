@@ -14,7 +14,7 @@ writes into a GamesmanUni checkout:
 Existing files are left alone unless --overwrite is given.
 
 Usage (from GamesmanOne):
-  python3 scripts/bt_thumbs.py ../GamesmanUni
+  python3 src/games/breakthrough/bt_thumbs.py ../GamesmanUni
 """
 import argparse
 import re
