@@ -32,10 +32,6 @@ static const OpenSourceSoftware kSoftwareList[] = {
         .url = "https://github.com/lz4/lz4",
     },
     {
-        .name = "MT19937-64",
-        .url = "https://www.math.sci.hiroshima-u.ac.jp/m-mat/MT/VERSIONS/C-LANG/mt19937-64.c",
-    },
-    {
         .name = "CityHash",
         .url = "https://github.com/google/cityhash",
     },

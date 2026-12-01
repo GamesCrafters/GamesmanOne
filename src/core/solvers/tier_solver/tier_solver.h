@@ -529,9 +529,22 @@ typedef struct TierSolverAnalyzeOptions {
 
 /** @brief Test options for the Tier Solver. */
 typedef struct TierSolverTestOptions {
-    long seed;         /**< Seed for PRNG for random testing. */
-    int64_t test_size; /**< Number of random positions to test in each tier. */
-    int verbose;       /**< Level of details to output. */
+    /**
+     * Seed for PRNG for random testing.
+     */
+    long seed;
+
+    /**
+     * Maximum number of positions to test in each tier. If a tier has no more
+     * positions than this, all of them are tested. Otherwise, this many
+     * distinct positions are chosen at random, spread evenly over the tier.
+     */
+    int64_t test_size;
+
+    /**
+     * Level of details to output.
+     */
+    int verbose;
 } TierSolverTestOptions;
 
 /** @brief Solve status of a tier. */
