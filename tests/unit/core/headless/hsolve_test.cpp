@@ -14,9 +14,13 @@
  *   - Current game: finalized with GameManagerFinalize() after every test.
  *
  * Games used:
- *   - "mttt": a small game solved by the regular solver.
+ *   - A mock regular game, for everything that does not need a real game.
+ *   - "mttt": a small real regular game. Mocks share the tests' assumptions
+ *     about the solver API, so one test solves a real game.
  *   - "quixo": a tier game with multiple variants (5x5, 4x4, 3x3 boards); only
  *     the smallest variant is solved to keep run time low.
+ *     TODO: replace it with a mock tier game, except for one test, when the
+ *     Tier Solver mock API is implemented.
  *
  * @note htest_test.cpp, which is built into the same executable, defines
  * __asan_default_options for the whole executable.
@@ -38,6 +42,9 @@
 #include <string>
 #include <system_error>
 
+#include "common/games/mock_game.h"
+#include "common/games/mock_game_graphs.h"
+
 extern "C" {
 #include "core/game_manager.h"
 #include "core/headless/hsolve.h"
@@ -49,10 +56,16 @@ extern "C" {
 
 namespace {
 
+using gamesman_test::MockGame;
+using gamesman_test::TinyRegular;
+
 namespace fs = std::filesystem;
 
-// A small game solved by the regular solver.
-constexpr char kSimpleGameName[] = "mttt";
+// A mock game solved by the regular solver.
+constexpr char kMockRegularGameName[] = "mock_hsolve";
+
+// A small real game solved by the regular solver.
+constexpr char kRealRegularGameName[] = "mttt";
 
 // A tier game with multiple variants.
 constexpr char kTierGameName[] = "quixo";
@@ -63,6 +76,9 @@ constexpr int kSmallestTierVariant = 2;
 
 constexpr int kQuiet = 0;
 constexpr size_t kDefaultMemlimit = 0;
+
+// A memory budget, in bytes, that no solving strategy can meet.
+constexpr size_t kTooSmallMemlimit = 1;
 
 // ============================== Helpers =====================================
 
@@ -171,33 +187,37 @@ class HeadlessSolveTest : public ::testing::Test {
 
 // ============================ Successful paths ==============================
 
-// Verifies that the regular solver solves the default variant and stores its
-// database under the data path.
-TEST_F(HeadlessSolveTest, SimpleGameDefaultVariantSolves) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    EXPECT_EQ(Solve(kSimpleGameName, -1), kSuccess);
+// Verifies that the regular solver solves the default variant of a real game
+// and stores its database under the data path.
+TEST_F(HeadlessSolveTest, RealRegularGameSolves) {
+    ASSERT_TRUE(IsInternalGameName(kRealRegularGameName));
+    EXPECT_EQ(Solve(kRealRegularGameName, -1), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
 }
 
 // Verifies that variant 0, the only variant of the game, can be requested
 // explicitly.
-TEST_F(HeadlessSolveTest, SimpleGameExplicitVariantZeroSolves) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    EXPECT_EQ(Solve(kSimpleGameName, 0), kSuccess);
+TEST_F(HeadlessSolveTest, RegularGameExplicitVariantZeroSolves) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
+    EXPECT_EQ(Solve(kMockRegularGameName, 0), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
 }
 
 // Verifies that every negative variant ID selects the default variant.
 TEST_F(HeadlessSolveTest, AnyNegativeVariantIdSolvesDefault) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
     for (int variant_id : {-1, -42, INT_MIN}) {
         SCOPED_TRACE("variant_id = " + std::to_string(variant_id));
         // A separate data path per iteration keeps the solves independent.
         const fs::path dir = temp_dir_ / ("data" + std::to_string(variant_id));
-        EXPECT_EQ(
-            HeadlessSolve(kSimpleGameName, variant_id, dir.string().c_str(),
-                          false, kQuiet, kDefaultMemlimit),
-            kSuccess);
+        EXPECT_EQ(HeadlessSolve(kMockRegularGameName, variant_id,
+                                dir.string().c_str(), false, kQuiet,
+                                kDefaultMemlimit),
+                  kSuccess);
         EXPECT_TRUE(ContainsFiles(dir));
         GameManagerFinalize();
     }
@@ -215,8 +235,10 @@ TEST_F(HeadlessSolveTest, TierGameSmallestVariantSolves) {
 // Verifies that a NULL data path stores the database in `data` under the
 // working directory and writes nothing else there.
 TEST_F(HeadlessSolveTest, NullDataPathUsesDataInWorkingDirectory) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    EXPECT_EQ(HeadlessSolve(kSimpleGameName, -1, nullptr, false, kQuiet,
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
+    EXPECT_EQ(HeadlessSolve(kMockRegularGameName, -1, nullptr, false, kQuiet,
                             kDefaultMemlimit),
               kSuccess);
 
@@ -229,24 +251,28 @@ TEST_F(HeadlessSolveTest, NullDataPathUsesDataInWorkingDirectory) {
 
 // Verifies that missing parent directories of the data path are created.
 TEST_F(HeadlessSolveTest, NestedNonexistentDataPathIsCreated) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
     const fs::path dir = temp_dir_ / "x" / "y" / "data";
     ASSERT_FALSE(fs::exists(temp_dir_ / "x"));
 
-    EXPECT_EQ(HeadlessSolve(kSimpleGameName, -1, dir.string().c_str(), false,
-                            kQuiet, kDefaultMemlimit),
+    EXPECT_EQ(HeadlessSolve(kMockRegularGameName, -1, dir.string().c_str(),
+                            false, kQuiet, kDefaultMemlimit),
               kSuccess);
     EXPECT_TRUE(ContainsFiles(dir));
 }
 
 // Verifies that solving an already solved regular game again without `force`
 // succeeds and keeps its database.
-TEST_F(HeadlessSolveTest, SimpleGameSolvedTwiceWithoutForce) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    ASSERT_EQ(Solve(kSimpleGameName, -1), kSuccess);
+TEST_F(HeadlessSolveTest, RegularGameSolvedTwiceWithoutForce) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
+    ASSERT_EQ(Solve(kMockRegularGameName, -1), kSuccess);
     GameManagerFinalize();
 
-    EXPECT_EQ(Solve(kSimpleGameName, -1), kSuccess);
+    EXPECT_EQ(Solve(kMockRegularGameName, -1), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
 }
 
@@ -262,12 +288,14 @@ TEST_F(HeadlessSolveTest, TierGameSolvedTwiceWithoutForce) {
 }
 
 // Verifies that `force` recomputes a previously solved regular game.
-TEST_F(HeadlessSolveTest, SimpleGameForceResolves) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    ASSERT_EQ(Solve(kSimpleGameName, -1), kSuccess);
+TEST_F(HeadlessSolveTest, RegularGameForceResolves) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
+    ASSERT_EQ(Solve(kMockRegularGameName, -1), kSuccess);
     GameManagerFinalize();
 
-    EXPECT_EQ(Solve(kSimpleGameName, -1, /*force=*/true), kSuccess);
+    EXPECT_EQ(Solve(kMockRegularGameName, -1, /*force=*/true), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
 }
 
@@ -285,16 +313,21 @@ TEST_F(HeadlessSolveTest, TierGameForceResolves) {
 // Verifies that `force` on a game that was never solved behaves like a normal
 // solve.
 TEST_F(HeadlessSolveTest, ForceOnUnsolvedGameSolves) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    EXPECT_EQ(Solve(kSimpleGameName, -1, /*force=*/true), kSuccess);
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
+    EXPECT_EQ(Solve(kMockRegularGameName, -1, /*force=*/true), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
 }
 
 // Verifies that every documented verbosity level solves successfully, for
 // both solvers.
 TEST_F(HeadlessSolveTest, AllVerbosityLevelsSolve) {
-    for (const char *game : {kSimpleGameName, kTierGameName}) {
-        ASSERT_TRUE(IsInternalGameName(game));
+    ASSERT_TRUE(IsInternalGameName(kTierGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
+    for (const char *game : {kMockRegularGameName, kTierGameName}) {
         const int variant = game == kTierGameName ? kSmallestTierVariant : -1;
         for (int verbose : {0, 1, 2}) {
             SCOPED_TRACE(std::string(game) +
@@ -312,9 +345,12 @@ TEST_F(HeadlessSolveTest, AllVerbosityLevelsSolve) {
 // Verifies that both the default memory budget and an explicit, generous
 // budget solve successfully, for both solvers.
 TEST_F(HeadlessSolveTest, DefaultAndExplicitMemoryLimitsSolve) {
+    ASSERT_TRUE(IsInternalGameName(kTierGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
     constexpr size_t kGenerousMemlimit = size_t{256} << 20;  // 256 MiB
-    for (const char *game : {kSimpleGameName, kTierGameName}) {
-        ASSERT_TRUE(IsInternalGameName(game));
+    for (const char *game : {kMockRegularGameName, kTierGameName}) {
         const int variant = game == kTierGameName ? kSmallestTierVariant : -1;
         for (size_t memlimit : {kDefaultMemlimit, kGenerousMemlimit}) {
             SCOPED_TRACE(std::string(game) +
@@ -333,10 +369,12 @@ TEST_F(HeadlessSolveTest, DefaultAndExplicitMemoryLimitsSolve) {
 // Verifies that two games can be solved one after the other into the same
 // data path.
 TEST_F(HeadlessSolveTest, CanSolveDifferentGamesSequentially) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
     ASSERT_TRUE(IsInternalGameName(kTierGameName));
 
-    EXPECT_EQ(Solve(kSimpleGameName, -1), kSuccess);
+    EXPECT_EQ(Solve(kMockRegularGameName, -1), kSuccess);
     GameManagerFinalize();
     EXPECT_EQ(Solve(kTierGameName, kSmallestTierVariant), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
@@ -399,23 +437,58 @@ TEST_F(HeadlessSolveTest, HugeVariantIdFails) {
 // Verifies that a data path that is a regular file, where no database can be
 // stored, is rejected and the file is left intact.
 TEST_F(HeadlessSolveTest, DataPathIsRegularFileFails) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
     {
         std::ofstream out(data_dir_, std::ios::binary);
         out << "not a directory\n";
     }
 
-    EXPECT_NE(Solve(kSimpleGameName, -1), kSuccess);
+    EXPECT_NE(Solve(kMockRegularGameName, -1), kSuccess);
     EXPECT_TRUE(fs::is_regular_file(data_dir_));
     EXPECT_EQ(ReadFile(data_dir_), "not a directory\n");
 }
 
+// Verifies that a solver error is returned when the memory budget is too small
+// for every solving strategy.
+TEST_F(HeadlessSolveTest, MemoryLimitTooSmallFails) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    // Without this function, the strategy that needs the least memory is not
+    // available. It could fit in a tiny budget because the graph is so small.
+    mock.regular_solver_api().GetCanonicalParentPositions = nullptr;
+    mock.Register();
+
+    EXPECT_EQ(HeadlessSolve(kMockRegularGameName, -1, data_path_.c_str(), false,
+                            kQuiet, kTooSmallMemlimit),
+              kMallocFailureError);
+}
+
+// Verifies that a game can be solved into the same data path after the solver
+// failed on it.
+TEST_F(HeadlessSolveTest, ValidSolveAfterSolverFailure) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    // See MemoryLimitTooSmallFails.
+    mock.regular_solver_api().GetCanonicalParentPositions = nullptr;
+    mock.Register();
+    ASSERT_NE(HeadlessSolve(kMockRegularGameName, -1, data_path_.c_str(), false,
+                            kQuiet, kTooSmallMemlimit),
+              kSuccess);
+
+    EXPECT_EQ(Solve(kMockRegularGameName, -1), kSuccess);
+    EXPECT_TRUE(ContainsFiles(data_dir_));
+}
+
 // Verifies that a failed call does not prevent a later valid solve.
 TEST_F(HeadlessSolveTest, ValidGameStillSolvesAfterFailedCall) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockRegularGameName, {TinyRegular()});
+    mock.Register();
     EXPECT_NE(Solve("definitely_not_a_real_game_name", -1), kSuccess);
     GameManagerFinalize();
-    EXPECT_EQ(Solve(kSimpleGameName, -1), kSuccess);
+    EXPECT_EQ(Solve(kMockRegularGameName, -1), kSuccess);
     EXPECT_TRUE(ContainsFiles(data_dir_));
 }
 
