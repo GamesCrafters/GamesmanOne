@@ -1,8 +1,17 @@
-# Settings for scripts/solve.sh. Copy to ~/.gamesman_solve.conf and fill in.
+# Settings for scripts/solve.sh, which runs on nyc.
+# Copy to ~/.gamesman_solve.conf on nyc and fill in.
+
+# How nyc logs in to Savio (you type your PIN + authenticator code).
+SAVIO=YOUR_SAVIO_USER@hpc.brc.berkeley.edu
+# GamesmanOne folder on Savio, with bin/gamesman built and this script pulled.
+SAVIO_GAMESMAN=/global/scratch/users/YOUR_SAVIO_USER/GamesmanOne
+# Where Savio keeps solved boards (default: $SAVIO_GAMESMAN/data).
+# SAVIO_DATA=/global/scratch/users/YOUR_SAVIO_USER/GamesmanOne/data
 SAVIO_ACCOUNT=fc_gamecrafters
 SAVIO_PARTITION=savio3_htc
-DATA=/global/scratch/users/YOUR_SAVIO_USER/GamesmanOne/data
-NYC=gamescrafters@nyc.cs.berkeley.edu
-NYC_GAMESMAN=GamesmanOne
-# Optional: copy through Savio's transfer node (recommended for big boards).
-# TRANSFER_HOST=dtn.brc.berkeley.edu
+
+# GamesmanOne folder on nyc that serves the website (default: ~/GamesmanOne).
+NYC_GAMESMAN=$HOME/GamesmanOne
+
+# Optional: Slurm emails this address when a solve ends or fails.
+# MAIL=you@berkeley.edu
