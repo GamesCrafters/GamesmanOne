@@ -228,6 +228,9 @@ typedef struct UwapiTier {
      * represented using digits 1 through 9, with the cells on the board labeled
      * 1-9 in row-major order.
      *
+     * @note This function is optional. If it is not implemented, the AutoGUI
+     * move returned by `MoveToAutoGuiMove` is used as the formal move.
+     *
      * @note The caller of this function is responsible for destroying the
      * `CString` returned.
      *

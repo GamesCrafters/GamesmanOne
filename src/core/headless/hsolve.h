@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief Game solving functionality of headless mode.
- * @version 1.0.2
- * @date 2025-04-26
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -33,22 +31,22 @@
 #include "core/types/base.h"
 
 /**
- * @brief Solves the game of name GAME_NAME and variant index VARIANT_ID and
- * stores the database at the given DATA_PATH.
+ * @brief Solves a game variant and stores its database under the data path.
  *
- * @param game_name Name of the game used internally by GAMESMAN.
- * @param variant_id Index of the variant to solve for. If negative, the default
- * variant will be solved.
- * @param data_path Path to the "data" directory. The default path will be used
- * if set to NULL.
- * @param force If set to true, the given game variant will be solved regardless
- * of the current database status. Otherwise, the solving process is skipped if
- * the game variant has already been correctly solved.
- * @param verbose May take values 0, 1, or 2. If set to 0, no output will be
- * produced unless an error occurrs. If set to 1, the solver will print out the
- * default messages. If set to 2, additional information will be printed.
- * @param memlimit Approximate heap memory limit in bytes.
- * @return 0 on success, non-zero error code otherwise.
+ * @note The tier solver skips solving when it opens a legacy read-only
+ * database and returns `kSuccess`.
+ *
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value for the default.
+ * @param[in] data_path Path to the data directory, or `NULL` to use `data`.
+ * @param[in] force Set to `true` to recompute previously solved results.
+ * @param[in] verbose Solver output level. Use 0 for quiet mode, 1 for standard
+ * output, or 2 for extra detail where supported. Some messages can appear at
+ * any level.
+ * @param[in] memlimit Solver memory budget in bytes. Use 0 for the default
+ * budget of approximately 90% of physical memory.
+ *
+ * @return `kSuccess` on success, or an initialization or solver error code.
  */
 int HeadlessSolve(ReadOnlyString game_name, int variant_id,
                   ReadOnlyString data_path, bool force, int verbose,

@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief Common utility functions for headless mode.
- * @version 1.0.2
- * @date 2025-04-26
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -29,39 +27,47 @@
 
 #include <stdbool.h>
 
-#include "core/types/base.h"
-
 /**
- * @brief Returns the level of verbosity to use given the two user-specified
- * options VERBOSE and QUEIT.
+ * @brief Converts the command-line verbosity flags to a numeric output level.
  *
- * @return 0 if VERBOSE is false and QUEIT is true,
- * @return 1 if both VERBOSE and QUEIT are false, or
- * @return 2 if VERBOSE is true (the value of QUIET will be ignored.)
+ * @param[in] verbose Whether to request extra detail. Takes precedence over
+ * `quiet`.
+ * @param[in] quiet Whether to request quiet output.
+ *
+ * @retval 0 Quiet output when only `quiet` is set.
+ * @retval 1 Standard output when both flags are clear.
+ * @retval 2 Verbose output when `verbose` is set.
  */
 int HeadlessGetVerbosity(bool verbose, bool quiet);
 
 /**
- * @brief Redirects stdout to the given OUTPUT file path using freopen, or does
- * nothing if OUTPUT is NULL.
+ * @brief Redirects `stdout` to a file when an output path is supplied.
  *
- * @param output Output file path. NULL to use default stdout.
- * @return 0 on success, non-zero error code otherwise.
+ * @details Creates parent directories as needed and opens the file in write
+ * mode, truncating an existing file. Requests line buffering on `stdout`.
+ * If the file cannot be opened, `stdout` is left unchanged and remains usable.
+ *
+ * @param[in] path Output file path, or `NULL` to keep using the current
+ * `stdout`.
+ *
+ * @return `kSuccess` if no path was supplied or redirection succeeded, `-1`
+ * if the path is empty or ends in a slash, or a directory creation or file
+ * system error code.
  */
-int HeadlessRedirectOutput(ReadOnlyString output);
+int HeadlessRedirectOutput(const char *path);
 
 /**
- * @brief Initializes the solver for game of name GAME_NAME and variant index
- * VARIANT_ID.
+ * @brief Initializes a game, selects its variant, and initializes its solver.
  *
- * @param game_name Name of the game used internally by GAMESMAN.
- * @param variant_id Index of the variant to initialize. If negative, the
- * default variant will be initialized.
- * @param data_path Path to the "data" directory. The default path will be used
- * if set to NULL.
- * @return 0 on success, non-zero error code otherwise.
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value for the default.
+ * @param[in] data_path Path to the data directory, or `NULL` to use `data`.
+ *
+ * @return `kSuccess` on success, `kIllegalGameNameError` if the game could
+ * not be found or initialized, or an error from variant selection or solver
+ * initialization.
  */
-int HeadlessInitSolver(ReadOnlyString game_name, int variant_id,
-                       ReadOnlyString data_path);
+int HeadlessInitSolver(const char *game_name, int variant_id,
+                       const char *data_path);
 
 #endif  // GAMESMANONE_CORE_HEADLESS_HUTILS_H_

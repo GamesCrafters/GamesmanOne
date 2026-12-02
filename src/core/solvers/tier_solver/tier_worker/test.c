@@ -31,6 +31,7 @@
 #include <stdio.h>
 
 #include "core/concurrency.h"
+#include "core/data_structures/hash.h"
 #include "core/gamesman_memory.h"
 #include "core/misc.h"
 #include "core/solvers/tier_solver/tier_solver.h"
@@ -40,7 +41,6 @@
 #include "core/types/tier_array.h"
 #include "core/types/tier_hash_set.h"
 #include "core/types/tier_position_hash_set.h"
-#include "libs/mt19937/mt19937-64.h"
 
 // Include and use OpenMP if the _OPENMP flag is set.
 #ifdef _OPENMP
@@ -461,12 +461,34 @@ static TierHashSet GetChildTiersSet(const TierSolverApi *api, Tier parent,
     return ret;
 }
 
+/**
+ * @brief Returns the `i`-th of `test_size` distinct random positions in a tier
+ * of size `tier_size`, where 0 <= i < test_size <= tier_size.
+ *
+ * @details Splits the tier into `test_size` consecutive ranges and picks one
+ * position from the `i`-th range. The ranges do not overlap, so no position is
+ * picked twice. The result depends on the arguments only, so that a seed always
+ * gives the same sample no matter which thread handles which `i`.
+ */
+static Position GetSamplePosition(int64_t tier_size, int64_t test_size,
+                                  long seed, int64_t i) {
+    // Range sizes differ by at most 1. The first num_wide ranges are larger.
+    int64_t width = tier_size / test_size;
+    int64_t num_wide = tier_size % test_size;
+    int64_t begin = i * width + (i < num_wide ? i : num_wide);
+    if (i < num_wide) ++width;
+
+    // The seed is hashed first so that nearby seeds give unrelated sequences.
+    uint64_t random = Splitmix64(Splitmix64((uint64_t)seed) + (uint64_t)i);
+
+    return begin + (Position)(random % (uint64_t)width);
+}
+
 int TierWorkerTestInternal(const TierSolverApi *api, Tier tier,
                            const TierArray *parent_tiers, long seed,
                            int64_t test_size,
                            TierWorkerTestStackBufferStat *stat) {
     api_internal = api;
-    init_genrand64(seed);  // Seed random number generator.
     int64_t tier_size = api_internal->GetTierSize(tier);
     bool random_test = tier_size > test_size;  // Cap test size at tier size.
     if (!random_test) test_size = tier_size;
@@ -482,10 +504,8 @@ int TierWorkerTestInternal(const TierSolverApi *api, Tier tier,
         }
 
         Position position = i;
-        if (!random_test) {
-            long long next_rand64;
-            PRAGMA_OMP(critical(mt19937)) { next_rand64 = genrand64_int63(); }
-            position = next_rand64 % tier_size;
+        if (random_test) {
+            position = GetSamplePosition(tier_size, test_size, seed, i);
         }
 
         // Skip if the current position is not legal.

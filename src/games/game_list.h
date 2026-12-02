@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief List of all games.
- * @version 2.0.0
- * @date 2025-03-13
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -30,17 +28,25 @@
 #include "core/types/game/game.h"
 
 /**
- * @brief Get a NULL-ternimated array of all games.
+ * @brief Returns all games available in GAMESMAN.
  *
- * @return A NULL-terminated array of pointers to all implemented games
- * sorted by formal names in ascending order.
+ * @details The games are sorted in ascending order of their `formal_name`
+ * fields, compared byte by byte using `strcmp`. The array is sorted in place
+ * the first time this function is called.
+ *
+ * @warning Not thread-safe on the first call. Call it once from a single
+ * thread before any concurrent use.
+ *
+ * @return A `NULL`-terminated array of pointers to all games, which must not be
+ * modified or freed.
  */
 const Game *const *GameListGetAllGames(void);
 
 /**
- * @brief Returns the number of games in total.
+ * @brief Returns the number of games available in GAMESMAN.
  *
- * @return Number of games in total.
+ * @return Number of games, not counting the terminating `NULL` entry of the
+ * array returned by `GameListGetAllGames`.
  */
 int GameListGetNumGames(void);
 

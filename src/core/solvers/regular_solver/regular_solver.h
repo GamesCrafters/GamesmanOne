@@ -107,8 +107,9 @@ typedef struct RegularSolverApi {
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.
      */
-    int (*GenerateMoves)(Position position,
-                         Move moves[static kRegularSolverNumMovesMax]);
+    int (*GenerateMoves)(
+        Position position,
+        Move moves[ARRAY_PARAM_STATIC kRegularSolverNumMovesMax]);
 
     /**
      * @brief Returns the value of \p position if \p position is primitive.
@@ -217,7 +218,8 @@ typedef struct RegularSolverApi {
      */
     int (*GetCanonicalChildPositions)(
         Position position,
-        Position children[static kRegularSolverNumChildPositionsMax]);
+        Position
+            children[ARRAY_PARAM_STATIC kRegularSolverNumChildPositionsMax]);
 
     /**
      * @brief Stores an array of unique canonical parent positions of
@@ -244,7 +246,8 @@ typedef struct RegularSolverApi {
      */
     int (*GetCanonicalParentPositions)(
         Position position,
-        Position parents[static kRegularSolverNumParentPositionsMax]);
+        Position
+            parents[ARRAY_PARAM_STATIC kRegularSolverNumParentPositionsMax]);
 } RegularSolverApi;
 
 /** @brief Solver options for the Regular Solver. */
@@ -263,9 +266,22 @@ typedef struct RegularSolverAnalyzeOptions {
 
 /** @brief Test options for the Regular Solver. */
 typedef struct RegularSolverTestOptions {
-    long seed;         /**< Seed for PRNG for random testing. */
-    int64_t test_size; /**< Number of random positions to test. */
-    int verbose;       /**< Level of details to output. */
+    /**
+     * Seed for PRNG for random testing.
+     */
+    long seed;
+
+    /**
+     * Maximum number of positions to test. If the game has no more positions
+     * than this, all of them are tested. Otherwise, this many distinct
+     * positions are chosen at random, spread evenly over all positions.
+     */
+    int64_t test_size;
+
+    /**
+     * Level of details to output.
+     */
+    int verbose;
 } RegularSolverTestOptions;
 
 #endif  // GAMESMANONE_CORE_SOLVERS_REGULAR_SOLVER_REGULAR_SOLVER_H_

@@ -27,7 +27,6 @@
 #include "core/solvers/tier_solver/tier_analyzer.h"
 
 #include <assert.h>
-#include <stdalign.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -85,7 +84,7 @@ static ConcurrentBitset **child_tier_maps;
 static int num_threads;  // Number of threads available.
 
 typedef struct {
-    alignas(GM_CACHE_LINE_SIZE) PositionArray a;
+    ALIGNAS_CACHE_LINE_IF_OMP PositionArray a;
 } PaddedPositionArray;
 static PaddedPositionArray *fringe;  // Discovered but unprocessed positions.
 static PaddedPositionArray *discovered;  // Newly discovered positions.

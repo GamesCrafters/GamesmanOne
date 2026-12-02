@@ -1,7 +1,8 @@
 add_subdirectory(game)
 add_subdirectory(uwapi)
 
-target_sources(gamesman_test PRIVATE
+add_library_test(types_test gamesman_core
+    SOURCES
     move_array_test.cpp
     position_array_test.cpp
     position_hash_set_test.cpp

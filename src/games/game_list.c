@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Definition for the list of all games.
- * @version 2.0.0
- * @date 2025-03-13
+ * @brief Implementation of the list of all games.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -53,10 +51,9 @@
 // NULL-terminated.
 
 const Game *kAllGames[] = {
-    &kWinkers,         &kGobbletGobblers, &kNeutron, &kGates,   &kTeeko,
-    &kDobutsuShogi,    &kQuixo,           &kFsvp,    &kMtttier, &kMttt,
-    &kMallqueenschess, &kMkaooa,          &kMills,   &kBreakthrough,
-    NULL,
+    &kWinkers,         &kGobbletGobblers, &kNeutron, &kGates,        &kTeeko,
+    &kDobutsuShogi,    &kQuixo,           &kFsvp,    &kMtttier,      &kMttt,
+    &kMallqueenschess, &kMkaooa,          &kMills,   &kBreakthrough, NULL,
 };
 
 // ============================================================================

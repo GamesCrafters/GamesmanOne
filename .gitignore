@@ -77,4 +77,6 @@ __pycache__/
 
 # Python venv
 .venv
-logs/
+
+# macOS Finder metadata
+.DS_Store

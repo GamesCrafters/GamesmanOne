@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief Implementation of the game solving functionality of headless mode.
- * @version 1.0.2
- * @date 2025-04-26
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -28,7 +26,6 @@
 
 #include <assert.h>
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdio.h>
 
 #include "core/game_manager.h"
@@ -43,7 +40,7 @@
 
 static void *GenerateSolveOptions(bool force, int verbose, size_t memlimit) {
     const Game *game = GameManagerGetCurrentGame();
-    assert(game != NULL);
+    assert(game);  // LCOV_EXCL_BR_LINE
 
     if (game->solver == &kRegularSolver) {
         RegularSolverSolveOptions *options =
@@ -51,8 +48,13 @@ static void *GenerateSolveOptions(bool force, int verbose, size_t memlimit) {
                 sizeof(RegularSolverSolveOptions));
         options->force = force;
         options->verbose = verbose;
+        options->memlimit = memlimit;
         return (void *)options;
-    } else if (game->solver == &kTierSolver) {
+    }
+
+    // LCOV_EXCL_BR_START: last possible case unless there's a bug
+    if (game->solver == &kTierSolver) {
+        // LCOV_EXCL_BR_STOP
         TierSolverSolveOptions *options = (TierSolverSolveOptions *)SafeMalloc(
             sizeof(TierSolverSolveOptions));
         options->force = force;
@@ -61,15 +63,19 @@ static void *GenerateSolveOptions(bool force, int verbose, size_t memlimit) {
         return (void *)options;
     }  // Append new solvers to the end.
 
+    // LCOV_EXCL_START
     NotReached("GenerateSolveOptions: no valid solver found");
     return NULL;
+    // LCOV_EXCL_STOP
 }
 
 int HeadlessSolve(ReadOnlyString game_name, int variant_id,
                   ReadOnlyString data_path, bool force, int verbose,
                   size_t memlimit) {
     int error = HeadlessInitSolver(game_name, variant_id, data_path);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     void *options = GenerateSolveOptions(force, verbose, memlimit);
     error = SolverManagerSolve(options);

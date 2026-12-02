@@ -31,6 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "core/concurrency.h"
 #include "core/constants.h"
@@ -177,65 +178,121 @@ static Value GetParentValue(Value child_value) {
     return kUndecided;
 }
 
+// The score of a move ranks the outcome it leads to from the perspective of the
+// player making the move. The best move is the one with the highest score. Note
+// that it is not always the move to the child that is worst for the opponent.
+// Win and lose are opposites, but both players prefer a tie to a draw, and a
+// shorter tie to a longer one.
+
+enum {
+    kScoreShift = 24,                // Leaves room for all values in 32 bits.
+    kScoreScale = 1 << kScoreShift,  // Gap between scores of adjacent values.
+};
+
+static_assert(kUndecided < kLose && kLose < kDraw && kDraw < kTie &&
+                  kTie < kWin && kWin < kNumValues,
+              "Scores rely on this order of values");
+static_assert(kRemotenessMax < kScoreScale / 2,
+              "Scores of adjacent values must not overlap");
+
 /**
- * @brief Returns a negative value if the value-remoteness pair (v1, r1) is
- * considered a worse outcome than (v2, r2); returns a positive value if
- * better; returns 0 if the two pairs are exactly the same.
+ * Scores of the moves to a child position, indexed by child value + 1. The
+ * score of a move is linear in the remoteness of the child.
  */
-static int OutcomeCompare(Value v1, int r1, Value v2, int r2) {
-    static_assert(kLose < kDraw && kDraw < kTie && kTie < kWin, "");
-    if (v1 != v2) return v1 - v2;
+static const struct {
+    int32_t base;   // Score if the remoteness of the child is 0.
+    int32_t slope;  // Change in score per unit of child remoteness.
+} kMoveScores[] = {
+    // The tier of the child is not loaded. Scores lower than any other move.
+    [kErrorValue + 1] = {0, 0},
 
-    // v1 == v2
-    assert(v1 >= kLose && v1 <= kWin);
+    // The child is illegal, and therefore so is the parent (see
+    // GetParentValue). Scores higher than any other move so that the parent
+    // becomes undecided too.
+    [kUndecided + 1] = {kNumValues * kScoreScale, 0},
 
-    // If the common value is kLose, return r1 - r2, otherwise return r2 - r1.
-    // Reason: when losing, a larger remoteness is preferred;
-    // when winning/tying, a smaller remoteness is preferred.
-    return (1 - (v1 == kLose) * 2) * (r2 - r1);
+    // Win sooner, tie sooner, lose later. Draws have no remoteness.
+    [kLose + 1] = {kWin * kScoreScale - 1, -1},
+    [kTie + 1] = {kTie * kScoreScale - 1, -1},
+    [kDraw + 1] = {kDraw * kScoreScale, 0},
+    [kWin + 1] = {kLose * kScoreScale + 1, 1},
+};
+
+static int32_t GetMoveScore(int child_value, int child_remoteness) {
+    assert(child_value >= kErrorValue && child_value < kNumValues);
+
+    return kMoveScores[child_value + 1].base +
+           kMoveScores[child_value + 1].slope * child_remoteness;
 }
 
-static void FindMinOutcome(
-    TierPosition positions[static kTierSolverNumChildPositionsMax],
-    int num_positions, Value *min_val, int *min_remoteness) {
-    // Initialize to best possible outcome: win in 0.
-    *min_val = kWin;
-    *min_remoteness = 0;
-    for (int i = 0; i < num_positions; ++i) {
-        Tier tier = positions[i].tier;
-        Position pos = positions[i].position;
-
-        // Skip this position if the tier it belongs to isn't loaded in this
-        // iteration.
-        if (!DbManagerIsTierLoaded(tier)) continue;
-
-        Value value = DbManagerGetValueFromLoaded(tier, pos);
-        int remoteness = DbManagerGetRemotenessFromLoaded(tier, pos);
-        if (OutcomeCompare(value, remoteness, *min_val, *min_remoteness) < 0) {
-            *min_val = value;
-            *min_remoteness = remoteness;
-        }
+/**
+ * @brief Returns the score of the best move found at `parent` in all previous
+ * passes.
+ */
+static int32_t GetInitialScore(Position parent, bool first_pass) {
+    // The record of this position is not written until the end of the first
+    // pass. Begin with the worst possible outcome: lose in 1.
+    if (first_pass) {
+        return GetMoveScore(kWin, 0);
     }
+
+    // The outcome saved by the previous pass is equivalent to a move to a child
+    // that gives the parent this outcome. GetParentValue is its own inverse.
+    Value child_value = GetParentValue(DbManagerGetValue(parent));
+
+    // This is -1 for undecided and draw, which are saved with remoteness 0. It
+    // does not affect their scores because their slopes are 0.
+    int child_remoteness = DbManagerGetRemoteness(parent) - 1;
+
+    return GetMoveScore(child_value, child_remoteness);
 }
 
-static void MaximizeParent(Position parent, Value child_value,
-                           int child_remoteness) {
-    Value parent_value = DbManagerGetValue(parent);
-    int parent_remoteness = DbManagerGetRemoteness(parent);
-
-    Value parent_new_value = GetParentValue(child_value);
-    int parent_new_remoteness = child_value == kDraw ? 0 : child_remoteness + 1;
-
-    if (parent_value == kUndecided ||
-        OutcomeCompare(parent_value, parent_remoteness, parent_new_value,
-                       parent_new_remoteness) < 0) {
-        // Maximize parent outcome.
-        DbManagerSetValueRemoteness(parent, parent_new_value,
-                                    parent_new_remoteness);
+static void SetOutcomeFromScore(Position parent, int32_t score) {
+    // The nearest multiple of kScoreScale gives the value, and the distance to
+    // it is the remoteness.
+    int32_t value = (score + kScoreScale / 2) >> kScoreShift;
+    int32_t remoteness = abs(score - value * kScoreScale);
+    if (value == kNumValues) {
+        value = kUndecided;
     }
+    DbManagerSetValueRemoteness(parent, (Value)value, remoteness);
 }
 
-static bool Step1_1IterateOnePass(void) {
+/**
+ * @brief Sets the value and remoteness of `parent` to the best outcome of all
+ * moves to the `children` in loaded tiers, or the outcome found in previous
+ * passes if it is better.
+ *
+ * @details Database lookups dominate the running time. Each child needs two of
+ * them. There is no need to also check if its tier is loaded because
+ * `DbManagerGetValueFromLoaded` returns `kErrorValue` if not. All values are
+ * read first in a tight loop, because only the first lookup of each child may
+ * miss the cache and this allows the CPU to overlap more misses. No branch
+ * depends on the records read, because the CPU cannot detect a misprediction
+ * and recover from it until the record arrives from memory.
+ */
+static void MaximizeParent(
+    Position parent,
+    const TierPosition children[static kTierSolverNumChildPositionsMax],
+    int num_children, bool first_pass) {
+    //
+    int8_t values[kTierSolverNumChildPositionsMax];
+    for (int i = 0; i < num_children; ++i) {
+        values[i] = (int8_t)DbManagerGetValueFromLoaded(children[i].tier,
+                                                        children[i].position);
+    }
+
+    int32_t best_score = GetInitialScore(parent, first_pass);
+    for (int i = 0; i < num_children; ++i) {
+        int remoteness = DbManagerGetRemotenessFromLoaded(children[i].tier,
+                                                          children[i].position);
+        int32_t score = GetMoveScore(values[i], remoteness);
+        best_score = score > best_score ? score : best_score;
+    }
+    SetOutcomeFromScore(parent, best_score);
+}
+
+static bool Step1_1IterateOnePass(bool first_pass) {
     ConcurrentBool success;
     ConcurrentBoolInit(&success, true);
     PRAGMA_OMP(parallel for schedule(dynamic, 1024))
@@ -261,14 +318,7 @@ static bool Step1_1IterateOnePass(void) {
         int num_child_positions = api_internal->GetCanonicalChildPositions(
             tier_position, child_positions);
 
-        // Find the min child (with respect to the player at parent position.)
-        Value min_child_value;
-        int min_child_remoteness;
-        FindMinOutcome(child_positions, num_child_positions, &min_child_value,
-                       &min_child_remoteness);
-
-        // Maximize the value of the parent position using the min child.
-        MaximizeParent(pos, min_child_value, min_child_remoteness);
+        MaximizeParent(pos, child_positions, num_child_positions, first_pass);
     }
 
     return ConcurrentBoolLoad(&success);
@@ -287,13 +337,15 @@ static void Step1_2UnloadChildTiers(void) {
 
 static bool Step1Iterate(void) {
     bool success = false;
+    bool first_pass = true;
     Bitset *processed = BitsetCreate(canonical_child_tiers.size);
     do {
         // Load as many child tiers as possible in each iteration.
         if (!Step1_0LoadChildTiers(processed)) goto _bailout;
 
         // Do one pass of scanning.
-        if (!Step1_1IterateOnePass()) goto _bailout;
+        if (!Step1_1IterateOnePass(first_pass)) goto _bailout;
+        first_pass = false;
 
         // Unload all child tiers.
         Step1_2UnloadChildTiers();

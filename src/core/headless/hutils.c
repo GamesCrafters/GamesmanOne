@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Implementation of the common utility functions for headless mode.
- * @version 1.0.2
- * @date 2025-04-26
+ * @brief Implementation of common utility functions for headless mode.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -27,65 +25,23 @@
 #include "core/headless/hutils.h"
 
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "core/game_manager.h"
 #include "core/gamesman_memory.h"
 #include "core/solvers/solver_manager.h"
-#include "core/types/base.h"
 #include "core/types/game/game.h"
 #include "core/types/gamesman_status.h"
 #include "libs/io/xfile.h"
 
-static int MakeDirectory(ReadOnlyString output);
-
-// -----------------------------------------------------------------------------
-
 int HeadlessGetVerbosity(bool verbose, bool quiet) {
-    if (verbose) return 2;
+    if (verbose) {
+        return 2;
+    }
+
     return !quiet;
 }
-
-int HeadlessRedirectOutput(ReadOnlyString output) {
-    if (output == NULL) return kSuccess;
-
-    int error = MakeDirectory(output);
-    if (error != 0) {
-        fprintf(
-            stderr,
-            "HeadlessRedirectOutput: failed to mkdir for the output file\n");
-        return error;
-    }
-
-    if (GuardedFreopen(output, "w", stdout) == NULL) {
-        fprintf(stderr, "HeadlessRedirectOutput: failed to redirect output\n");
-        return kFileSystemError;
-    }
-    setvbuf(stdout, NULL, _IOLBF, 0);
-
-    return kSuccess;
-}
-
-int HeadlessInitSolver(ReadOnlyString game_name, int variant_id,
-                       ReadOnlyString data_path) {
-    const Game *game = GameManagerInitGame(game_name, NULL);
-    if (game == NULL) {
-        fprintf(stderr, "HeadlessInitSolver: game [%s] not found\n", game_name);
-        return kIllegalGameNameError;
-    }
-
-    if (variant_id >= 0) {
-        // Set variant only if user provided a variant id.
-        int error = GameManagerSetVariant(variant_id);
-        if (error != 0) return error;
-    }
-
-    return SolverManagerInit(data_path);
-}
-
-// -----------------------------------------------------------------------------
 
 static int MkdirRecursiveStatusToGamesmanError(MkdirRecursiveStatus status) {
     switch (status) {
@@ -98,27 +54,86 @@ static int MkdirRecursiveStatusToGamesmanError(MkdirRecursiveStatus status) {
         case kMkdirRecursiveErrOom:
             return kMallocFailureError;
     }
+
+    // LCOV_EXCL_START
     return kNotReachedError;
+    // LCOV_EXCL_STOP
 }
 
-static int MakeDirectory(ReadOnlyString output) {
+static int MakeDirectory(const char *output) {
     int length = (int)strlen(output);
 
-    // Path is not valid for a file if it's empty or its last character is '/'.
-    if (length == 0 || output[length - 1] == '/') return -1;
+    // The output path must include a filename.
+    if (length == 0 || output[length - 1] == '/') {
+        return -1;
+    }
 
     int ret = kSuccess;
     char *path = (char *)SafeCalloc(length + 1, sizeof(char));
-    strcpy(path, output);
+    strcpy(path, output);  // LCOV_EXCL_BR_LINE
+
+    // Create the parent directory if the path has a directory component.
     for (int i = length; i >= 0; --i) {
-        // Find the last '/' in path and try to make directory.
         if (path[i] == '/') {
             path[i] = '\0';
             ret = MkdirRecursiveStatusToGamesmanError(MkdirRecursive(path));
             break;
         }
     }
-    // We still reach here if no '/' character is found in path.
     GamesmanFree(path);
+
     return ret;
+}
+
+int HeadlessRedirectOutput(const char *path) {
+    if (!path) {
+        return kSuccess;
+    }
+
+    int error = MakeDirectory(path);
+    if (error) {
+        fprintf(
+            stderr,
+            "HeadlessRedirectOutput: failed to mkdir for the output file\n");
+        return error;
+    }
+
+    // freopen() closes stdout before it opens the new file, so a failed
+    // freopen() leaves stdout closed for the rest of the process. Open the
+    // file first so that the common failures (the path is a directory, a
+    // parent is not a directory, permission denied) leave stdout untouched.
+    FILE *probe = GuardedFopen(path, "w");
+    if (probe == NULL) {
+        fprintf(stderr, "HeadlessRedirectOutput: failed to redirect output\n");
+        return kFileSystemError;
+    }
+    GuardedFclose(probe);
+
+    if (!GuardedFreopen(path, "w", stdout)) {
+        // Only reachable if the file system changed since the probe above.
+        fprintf(stderr, "HeadlessRedirectOutput: failed to redirect output\n");
+        return kFileSystemError;
+    }
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    return kSuccess;
+}
+
+int HeadlessInitSolver(const char *game_name, int variant_id,
+                       const char *data_path) {
+    const Game *game = GameManagerInitGame(game_name, NULL);
+    if (!game) {
+        fprintf(stderr, "HeadlessInitSolver: game [%s] not found\n", game_name);
+        return kIllegalGameNameError;
+    }
+
+    if (variant_id >= 0) {
+        int error = GameManagerSetVariant(variant_id);
+        if (error) {
+            return error;
+        }
+    }
+
+    return SolverManagerInit(data_path);
 }

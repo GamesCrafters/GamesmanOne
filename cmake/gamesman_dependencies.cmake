@@ -59,8 +59,36 @@ FetchContent_Declare(
 
 ####################################################################################################
 
-# Pull the above dependencies from their sources.
-FetchContent_MakeAvailable(json-c liblzma lz4)
+# Third-party CMake workarounds. Each one is scoped to the single dependency that
+# needs it, so warnings from GAMESMAN's own CMake code still show up.
+#
+# REVISIT WHEN UPDATING DEPENDENCIES: each workaround below is only needed for
+# the pinned GIT_TAG in this file. When you bump a dependency, check its
+# CMakeLists.txt for the cause described in the comment. If the cause is gone,
+# delete the workaround. Re-run `cmake --preset ci-asan` and confirm it still
+# configures with zero CMake warnings either way.
+
+# json-c 0.18 calls check_c_source_compiles with backslashes and does not set
+# policy CMP0219 (CMake 4.x). Setting the policy default to OLD keeps the
+# behavior json-c gets today. Remove when json-c sets CMP0219 itself or its
+# CMakeLists.txt no longer calls check_c_source_compiles with backslashes.
+set(CMAKE_POLICY_DEFAULT_CMP0219 OLD)
+FetchContent_MakeAvailable(json-c)
+unset(CMAKE_POLICY_DEFAULT_CMP0219)
+
+FetchContent_MakeAvailable(liblzma)
+
+# lz4 1.10.0 declares cmake_minimum_required(VERSION 3.5), which triggers the
+# "Compatibility with CMake < 3.10" deprecation warning. CMAKE_POLICY_VERSION_MINIMUM
+# (CMake 4.0+) treats that call as 3.10. Remove when lz4's CMakeLists.txt
+# declares 3.10 or later. json-c and liblzma are not affected because they use the
+# range form (cmake_minimum_required(VERSION x...y)), which does not trigger this
+# warning. (CMAKE_WARN_DEPRECATED is not used here because CMake 4.4 deprecates
+# it, policy CMP0218.)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
+FetchContent_MakeAvailable(lz4)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+
 if(GAMESMAN_ENABLE_BENCHMARKS)
     FetchContent_MakeAvailable(googlebenchmark)
 endif()
