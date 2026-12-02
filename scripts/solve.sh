@@ -31,8 +31,15 @@
 # /global/scratch/users/<username>/GamesmanOne. Other settings have team
 # defaults (see scripts/solve.conf.example to change any of them).
 #
-# Internal: "solve.sh here <game> <variant> --data <folder>" solves on the
-# current machine. Savio jobs and bt_all.sbatch use it.
+# Savio stays in sync by itself: submit checks your Savio folder out to the
+# exact commit nyc runs (cloning it the first time) and, when the code
+# changed, builds it in a Savio job before the solves start. It refuses if
+# the folder has changes that are not in git: commit them, or move the
+# folder aside. Nobody needs to log in to Savio to update or build.
+#
+# Internal: "solve.sh here <game> <variant> --data <folder> [--repo <folder>]"
+# solves on the current machine (Savio jobs and bt_all.sbatch use it), and
+# "solve.sh build - --repo <folder>" builds GamesmanOne there.
 
 set -euo pipefail
 
@@ -88,13 +95,14 @@ HELPERS=$(declare -f board_names board_name game_tree start_value folder_size)
 # ---- Arguments ----
 [ $# -ge 2 ] || usage
 CMD=$1; GAME=$2; shift 2
-TIME=02:00:00; PARTITION=; FORCE=0; HERE_DATA=; BOARDS=()
+TIME=02:00:00; PARTITION=; FORCE=0; HERE_DATA=; REPO=; BOARDS=()
 while [ $# -gt 0 ]; do
     case $1 in
         --time) TIME=$2; shift ;;
         --partition) PARTITION=$2; shift ;;
         --force) FORCE=1 ;;
         --data) HERE_DATA=$2; shift ;;
+        --repo) REPO=$2; shift ;;
         -h|--help) usage ;;
         -*) die "unknown option $1" ;;
         *) BOARDS+=("$1") ;;
@@ -109,7 +117,7 @@ if [ "$CMD" = here ]; then
     [ ${#BOARDS[@]} = 1 ] && [[ ${BOARDS[0]} =~ ^[0-9]+$ ]] || die "usage: solve.sh here <game> <variant> --data <folder>"
     [ -n "$HERE_DATA" ] || die "here needs --data <folder>"
     VARIANT=${BOARDS[0]}
-    cd "$(dirname "$0")/.."
+    cd "${REPO:-$(dirname "$0")/..}"
     [ -x bin/gamesman ] || die "build bin/gamesman first"
     DIR="$HERE_DATA/$GAME/$VARIANT"
     mkdir -p "$DIR"
@@ -134,6 +142,28 @@ if [ "$CMD" = here ]; then
     printf '%d:%02d:%02d\n' $((ELAPSED/3600)) $((ELAPSED%3600/60)) $((ELAPSED%60)) > "$DIR/.solve_time"
     echo "$VALUE" > "$DIR/.start_value"
     echo "Solved: $GAME $VARIANT ($NAME), start position = $VALUE"
+    exit 0
+fi
+
+# ---- build: build GamesmanOne in --repo (inside a Savio job) ----
+if [ "$CMD" = build ]; then
+    [ -n "$REPO" ] || die "usage: solve.sh build - --repo <folder>"
+    cd "$REPO"
+    type module >/dev/null 2>&1 || source /etc/profile.d/lmod.sh 2>/dev/null || true
+    module purge 2>/dev/null || true
+    module load gcc/13.2.0 2>/dev/null || true
+    export PATH=$HOME/.local/bin:$PATH
+    if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+        echo "Installing cmake and ninja (first time)"
+        python3 -m pip install --user -q cmake ninja || die "could not install cmake and ninja"
+    fi
+    echo "Building GamesmanOne $(git rev-parse --short HEAD) on $(hostname)"
+    rm -f .built_commit
+    cmake --preset release && cmake --build --preset release-build -j "${SLURM_CPUS_ON_NODE:-8}" \
+        || die "build failed"
+    [ -x bin/gamesman ] || die "build finished but bin/gamesman is missing"
+    git rev-parse HEAD > .built_commit
+    echo "Built bin/gamesman"
     exit 0
 fi
 
@@ -193,18 +223,53 @@ case $CMD in
 submit)
     [ ${#BOARDS[@]} -ge 1 ] || usage
     VARIANTS=(); for b in "${BOARDS[@]}"; do VARIANTS+=("$(variant_of "$b")"); done
+    COMMIT=$(git -C "$NYC_GAMESMAN" rev-parse HEAD)
+    REPO_URL=$(git -C "$NYC_GAMESMAN" remote get-url origin)
+    git -C "$NYC_GAMESMAN" diff --quiet HEAD -- "src/games/$GAME" \
+        || echo "WARNING: nyc has uncommitted changes to src/games/$GAME; Savio will build the committed code"
     savio_login
+    # The jobs run this same script, so Savio gets a copy of it.
+    "$SSH" "${SSH_OPTS[@]}" "$SAVIO" 'mkdir -p ~/.gamesman_solve && cat > ~/.gamesman_solve/solve.sh' < "$0" \
+        || die "could not copy solve.sh to Savio"
     on_savio "$SAVIO_GAMESMAN" "$SAVIO_DATA" "$GAME" "$SAVIO_ACCOUNT" "$PARTITION" \
-             "$TIME" "$MAIL" "$FORCE" "${VARIANTS[@]}" <<'EOF'
+             "$TIME" "$MAIL" "$FORCE" "$COMMIT" "$REPO_URL" "${VARIANTS[@]}" <<'EOF'
 set -u
-GM=$1 DATA=$2 GAME=$3 ACCOUNT=$4 PARTITION=$5 TIME=$6 MAIL=$7 FORCE=$8; shift 8
-cd "$GM" || { echo "Savio: no folder $GM" >&2; exit 1; }
-[ -x bin/gamesman ] && [ -x scripts/solve.sh ] || { echo "Savio: build bin/gamesman and pull scripts/solve.sh in $GM" >&2; exit 1; }
+GM=$1 DATA=$2 GAME=$3 ACCOUNT=$4 PARTITION=$5 TIME=$6 MAIL=$7 FORCE=$8 COMMIT=$9 REPO=${10}; shift 10
+ME=${USER:-$(id -un)}
+SCRIPT=$HOME/.gamesman_solve/solve.sh
+fail() { echo "Savio: $*" >&2; exit 1; }
+
+# 1. Your Savio folder must hold exactly nyc's commit, built.
+if [ ! -e "$GM" ]; then
+    echo "Setting up $GM (first time)"
+    git clone -q "$REPO" "$GM" || fail "could not clone $REPO"
+fi
+[ -d "$GM/.git" ] || fail "$GM is not a git checkout; move it aside (mv $GM ${GM}_old) and rerun"
+cd "$GM"
+EDITS=$(git status --porcelain --untracked-files=all -- src scripts CMakeLists.txt CMakePresets.json cmake 2>/dev/null)
+if [ -n "$EDITS" ]; then
+    echo "$EDITS" | head -5 >&2
+    fail "$GM has changes that are not in git (above). Commit them, or move the folder aside (mv $GM ${GM}_old), then rerun"
+fi
 mkdir -p logs
+DEPEND=()
+if [ "$(git rev-parse HEAD)" != "$COMMIT" ] || [ "$(cat .built_commit 2>/dev/null)" != "$COMMIT" ] || [ ! -x bin/gamesman ]; then
+    BUSY=$(squeue -h -u "$ME" -o %j | grep -c -e '^solve_' -e '^build_gamesman')
+    [ "$BUSY" = 0 ] || fail "nyc's code changed, but $BUSY of your jobs still use the current build; rerun after they finish (solve.sh status)"
+    git fetch -q origin || fail "git fetch failed"
+    git checkout -q --detach "$COMMIT" || fail "commit ${COMMIT:0:7} is not on GitHub; push it first"
+    BID=$(sbatch --parsable --job-name=build_gamesman --account="$ACCOUNT" --partition="$PARTITION" \
+        --nodes=1 --cpus-per-task=8 --time=00:30:00 --output="logs/build_gamesman_%j.log" \
+        --wrap="bash $SCRIPT build - --repo $GM") || fail "could not submit the build job"
+    echo "Savio is updating to nyc's code (${COMMIT:0:7}): build job $BID, log $GM/logs/build_gamesman_$BID.log"
+    DEPEND=(--dependency=afterok:"$BID" --kill-on-invalid-dep=yes)
+fi
+
+# 2. One solve job per board (after the build, if there is one).
 for V in "$@"; do
     NAME=$(board_name . "$GAME" "$V")
     JOB=solve_${GAME}_$V
-    RUNNING=$(squeue -h -u "${USER:-$(id -un)}" -n "$JOB" -o %i | head -1)
+    RUNNING=$(squeue -h -u "$ME" -n "$JOB" -o %i | head -1)
     if [ -n "$RUNNING" ]; then
         echo "$V ($NAME): already queued or running as job $RUNNING, skipped"; continue
     fi
@@ -213,8 +278,8 @@ for V in "$@"; do
     fi
     MAILOPTS=(); [ -n "$MAIL" ] && MAILOPTS=(--mail-type=END,FAIL --mail-user="$MAIL")
     ID=$(sbatch --parsable --job-name="$JOB" --account="$ACCOUNT" --partition="$PARTITION" \
-        --nodes=1 --exclusive --time="$TIME" --output="logs/${JOB}_%j.log" "${MAILOPTS[@]}" \
-        --wrap="module purge; module load gcc/13.2.0; scripts/solve.sh here $GAME $V --data $DATA") \
+        --nodes=1 --exclusive --time="$TIME" --output="logs/${JOB}_%j.log" "${MAILOPTS[@]}" "${DEPEND[@]}" \
+        --wrap="module purge; module load gcc/13.2.0; bash $SCRIPT here $GAME $V --data $DATA --repo $GM") \
         || { echo "$V ($NAME): sbatch failed" >&2; continue; }
     echo "$V ($NAME): submitted as job $ID"
 done
@@ -239,6 +304,14 @@ done < <(sacct -u "${USER:-$(id -un)}" -S now-30days -X -n -P -o JobID,JobName,S
 while read -r id name state; do
     v=${name#solve_${GAME}_}; STATE[$v]=$state; ID[$v]=$id; TIME[$v]=-
 done < <(squeue -h -u "${USER:-$(id -un)}" -o '%i %j %T' | grep " solve_${GAME}_[0-9]* ")
+# Most recent build job, if it did not succeed.
+B=$(sacct -u "${USER:-$(id -un)}" -S now-30days -X -n -P -o JobID,JobName,State 2>/dev/null | grep '|build_gamesman|' | tail -1)
+if [ -n "$B" ] && [[ $B != *COMPLETED* ]]; then
+    BID=$(cut -d'|' -f1 <<< "$B"); BSTATE=$(cut -d'|' -f3 <<< "$B")
+    echo "build ${BSTATE%% *} - $BID -"
+    case $BSTATE in FAILED*|TIMEOUT*|OUT_OF_MEMORY*|CANCELLED*)
+        tail -n 3 "logs/build_gamesman_$BID.log" 2>/dev/null | sed 's/^/      | /' ;; esac
+fi
 VS=$( { printf '%s\n' "${!STATE[@]}"; ls "$DATA/$GAME" 2>/dev/null | grep -x '[0-9]*'; } | sort -nu)
 for v in $VS; do
     val=$(cat "$DATA/$GAME/$v/.start_value" 2>/dev/null | tr ' ' :)
@@ -253,6 +326,13 @@ EOF
     while IFS= read -r line; do
         if [[ $line == "      |"* ]]; then echo "$line"; continue; fi
         read -r v state elapsed val _ <<< "$line"
+        if [ "$v" = build ]; then
+            case $state in
+                PENDING|RUNNING) printf '%-4s %-10s %-12s (job %s; solves start after it)\n' - build "$state" "$val" ;;
+                *) printf '%-4s %-10s %-12s (job %s; its solves were cancelled; fix and submit again)\n' - build "$state" "$val" ;;
+            esac
+            continue
+        fi
         live=$(cat "$NYC_DATA/$GAME/$v/.start_value" 2>/dev/null || true)
         printf '%-4s %-10s %-12s %-10s %-10s %s\n' "$v" "$(board_name "$NYC_GAMESMAN" "$GAME" "$v")" \
             "$state" "$elapsed" "${val/:/ }" "${live:--}"
