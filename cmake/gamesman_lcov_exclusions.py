@@ -13,7 +13,6 @@ Usage: gamesman_lcov_exclusions.py <input.info> <output.info>
 Source paths are taken from the SF: records of the tracefile.
 """
 
-import re
 import sys
 
 MARKERS = [
@@ -95,9 +94,7 @@ def process_record(lines, source_path):
             count, name = rec[5:].split(",", 1)
             fn_hits[name.strip()] = int(count)
 
-    excluded_fn_names = {
-        name for name, start in fn_lines.items() if start in lines_ex
-    }
+    excluded_fn_names = {name for name, start in fn_lines.items() if start in lines_ex}
 
     for rec in lines:
         if rec.startswith("DA:"):
