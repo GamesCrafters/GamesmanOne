@@ -977,8 +977,20 @@ static int TestTierGraph(long seed, int64_t test_size) {
 
         printf("Testing tier [%s] (#%" PRITier ") of size %" PRId64 "... ",
                tier_name, tier, api_internal->GetTierSize(tier));
+        // The tier is its own parent if it has moves within itself. The initial
+        // tier has no parent tiers, and hence no entry in the reverse tier
+        // graph. It gets an illegal array that we must replace with an empty
+        // one.
         TierArray parent_tiers = GetParentTiers(tier);
-        TierArrayAppend(&parent_tiers, tier);
+        if (parent_tiers.size < 0) {
+            TierArrayInit(&parent_tiers);
+        }
+        if (!TierArrayAppend(&parent_tiers, tier)) {
+            TierArrayDestroy(&parent_tiers);
+            TierWorkerTestStackBufferStatDestroy(stat);
+            fprintf(stderr, "TestTierGraph: out of memory\n");
+            return kTierSolverTestDependencyError;
+        }
         error = TierWorkerTest(tier, &parent_tiers, seed, test_size, stat);
         TierArrayDestroy(&parent_tiers);
         if (error == kTierSolverTestNoError) {

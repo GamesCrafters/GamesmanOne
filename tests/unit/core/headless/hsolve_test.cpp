@@ -22,9 +22,6 @@
  *     TODO: replace it with a mock tier game, except for one test, when the
  *     Tier Solver mock API is implemented.
  *
- * @note htest_test.cpp, which is built into the same executable, defines
- * __asan_default_options for the whole executable.
- *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
  * (see root COPYING file or accompanying source file)
