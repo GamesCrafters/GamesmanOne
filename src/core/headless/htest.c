@@ -58,7 +58,6 @@ static int TestOneVariant(ReadOnlyString game_name, int variant_id, long seed) {
     // LCOV_EXCL_STOP
 
     if (error) {
-        // TODO: cover this when we support mock games
         printf("%s\n", SolverManagerExplainTestError(error));
     }
 
@@ -99,7 +98,6 @@ int HeadlessTest(ReadOnlyString game_name, int variant_id, long seed,
         for (int i = 0; i < num_variants; ++i) {
             error = TestOneVariant(game_name, i, seed);
             if (error) {
-                // TODO: cover this when we support mock games
                 break;
             }
         }

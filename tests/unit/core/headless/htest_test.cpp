@@ -14,10 +14,17 @@
  *   - Current game: finalized with GameManagerFinalize() after every test.
  *
  * Games used:
- *   - "mttt": a small game with a single variant, cheap enough to test all
- *     variants.
+ *   - Mock regular games, for everything that does not need a real game. Their
+ *     graphs are small, so the solver tests every position.
+ *   - "mttt": a small real regular game. Mocks share the tests' assumptions
+ *     about the solver API, so one test runs the solver tests on a real game.
  *   - "quixo": a tier game with multiple variants (5x5, 4x4, 3x3 boards); only
  *     the smallest variant is tested individually to keep run time low.
+ *     TODO: replace it with a mock tier game, except for one test, when the
+ *     Tier Solver mock API is implemented.
+ *
+ * Output is captured only by tests that check it. The other tests let the
+ * solver print to stdout as usual.
  *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -32,10 +39,18 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <vector>
+
+#include "common/games/mock_game.h"
+#include "common/games/mock_game_graph.h"
+#include "common/games/mock_game_graphs.h"
+#include "common/output_capture.h"
 
 extern "C" {
 #include "core/game_manager.h"
 #include "core/headless/htest.h"
+#include "core/solvers/regular_solver/regular_solver.h"
+#include "core/solvers/tier_solver/tier_solver.h"
 #include "core/types/game/game.h"
 #include "core/types/game/game_variant.h"
 #include "core/types/gamesman_status.h"
@@ -59,10 +74,21 @@ extern "C" const char *__asan_default_options() {
 
 namespace {
 
+using gamesman_test::Captured;
+using gamesman_test::kMockRegularTier;
+using gamesman_test::MockGame;
+using gamesman_test::MockGameGraph;
+using gamesman_test::MockVariantOption;
+using gamesman_test::SetVariantOptionCall;
+using gamesman_test::TinyRegular;
+
 namespace fs = std::filesystem;
 
-// A small game with a single variant.
-constexpr char kSimpleGameName[] = "mttt";
+// A mock game tested by the regular solver.
+constexpr char kMockGameName[] = "mock_htest";
+
+// A small real game with a single variant, tested by the regular solver.
+constexpr char kRealRegularGameName[] = "mttt";
 
 // A tier game with multiple variants.
 constexpr char kVariantGameName[] = "quixo";
@@ -101,6 +127,31 @@ int GetNumVariants(const char *name) {
             : GameVariantGetNumVariants(game->GetCurrentVariant());
     game->Finalize();
     return num_variants;
+}
+
+/**
+ * Returns TinyRegular() with an extra move from position 0 to position 8,
+ * which is illegal. The solver tests report it as an illegal child position.
+ */
+MockGameGraph BrokenTinyRegular() {
+    MockGameGraph graph = TinyRegular();
+    graph.tiers[kMockRegularTier].nodes[0].edges.push_back(
+        {2, {kMockRegularTier, 8}});
+    return graph;
+}
+
+/** Returns a variant option with three choices, giving variants 0, 1, 2. */
+std::vector<MockVariantOption> ThreeVariants() {
+    return {{"version", {"first", "second", "third"}}};
+}
+
+/** Returns true if any call in `calls` selected `selection`. */
+bool SelectedAnywhere(const std::vector<SetVariantOptionCall> &calls,
+                      int selection) {
+    for (const SetVariantOptionCall &call : calls) {
+        if (call.selection == selection) return true;
+    }
+    return false;
 }
 
 /**
@@ -153,29 +204,48 @@ class HeadlessTestTest : public ::testing::Test {
 
 // ============================ Successful paths ==============================
 
-TEST_F(HeadlessTestTest, SingleVariantGameAllVariantsPasses) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    EXPECT_EQ(HeadlessTest(kSimpleGameName, -1, kSeed, kStandardVerbosity),
+// Verifies that a real regular game passes the solver tests.
+TEST_F(HeadlessTestTest, RealRegularGameAllVariantsPass) {
+    ASSERT_TRUE(IsInternalGameName(kRealRegularGameName));
+    EXPECT_EQ(HeadlessTest(kRealRegularGameName, -1, kSeed, kStandardVerbosity),
               kSuccess);
 }
 
+// Verifies that variant 0, the only variant of the game, can be requested
+// explicitly.
 TEST_F(HeadlessTestTest, SingleVariantGameExplicitVariantZeroPasses) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    EXPECT_EQ(HeadlessTest(kSimpleGameName, 0, kSeed, kStandardVerbosity),
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
+    EXPECT_EQ(HeadlessTest(kMockGameName, 0, kSeed, kStandardVerbosity),
               kSuccess);
 }
 
+// Verifies that every negative variant ID tests all variants.
 TEST_F(HeadlessTestTest, AnyNegativeVariantIdTestsAllVariants) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, ThreeVariants());
+    mock.Register();
     for (int variant_id : {-1, -42, INT_MIN}) {
         SCOPED_TRACE("variant_id = " + std::to_string(variant_id));
-        EXPECT_EQ(HeadlessTest(kSimpleGameName, variant_id, kSeed,
-                               kStandardVerbosity),
-                  kSuccess);
+        const size_t num_calls_before = mock.set_variant_option_calls().size();
+        EXPECT_EQ(
+            HeadlessTest(kMockGameName, variant_id, kSeed, kStandardVerbosity),
+            kSuccess);
         GameManagerFinalize();
+
+        // Each variant is selected once, in index order.
+        const std::vector<SetVariantOptionCall> calls(
+            mock.set_variant_option_calls().begin() + num_calls_before,
+            mock.set_variant_option_calls().end());
+        const std::vector<SetVariantOptionCall> expected = {
+            {0, 0, kSuccess}, {0, 1, kSuccess}, {0, 2, kSuccess}};
+        EXPECT_EQ(calls, expected);
     }
 }
 
+// Verifies that a single variant of a game with several variants can be
+// tested.
 TEST_F(HeadlessTestTest, MultiVariantGameSmallVariantsPass) {
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
     const int num_variants = GetNumVariants(kVariantGameName);
@@ -186,6 +256,7 @@ TEST_F(HeadlessTestTest, MultiVariantGameSmallVariantsPass) {
               kSuccess);
 }
 
+// Verifies that testing twice with the same seed gives the same result.
 TEST_F(HeadlessTestTest, SameSeedGivesSameResult) {
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
     int first = HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
@@ -198,31 +269,40 @@ TEST_F(HeadlessTestTest, SameSeedGivesSameResult) {
     EXPECT_EQ(second, first);
 }
 
+// Verifies that a correct game passes with any seed, including extreme ones.
 TEST_F(HeadlessTestTest, DifferentSeedsPassOnCorrectGame) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
     for (long seed : {0L, 1L, 12345L, -1L, LONG_MAX, LONG_MIN}) {
         SCOPED_TRACE("seed = " + std::to_string(seed));
-        EXPECT_EQ(HeadlessTest(kSimpleGameName, 0, seed, kStandardVerbosity),
+        EXPECT_EQ(HeadlessTest(kMockGameName, 0, seed, kStandardVerbosity),
                   kSuccess);
         GameManagerFinalize();
     }
 }
 
+// Verifies that the reserved `verbose` argument does not change the result.
 TEST_F(HeadlessTestTest, VerboseArgumentDoesNotAffectResult) {
-    // `verbose` is reserved; any value must behave like the standard level.
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
     for (int verbose : {0, 1, 2, -1, INT_MAX}) {
         SCOPED_TRACE("verbose = " + std::to_string(verbose));
-        EXPECT_EQ(HeadlessTest(kSimpleGameName, 0, kSeed, verbose), kSuccess);
+        EXPECT_EQ(HeadlessTest(kMockGameName, 0, kSeed, verbose), kSuccess);
         GameManagerFinalize();
     }
 }
 
+// Verifies that a regular game and a tier game can be tested one after the
+// other.
 TEST_F(HeadlessTestTest, CanTestDifferentGamesSequentially) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
 
-    EXPECT_EQ(HeadlessTest(kSimpleGameName, -1, kSeed, kStandardVerbosity),
+    EXPECT_EQ(HeadlessTest(kMockGameName, -1, kSeed, kStandardVerbosity),
               kSuccess);
     GameManagerFinalize();
     EXPECT_EQ(HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
@@ -232,23 +312,28 @@ TEST_F(HeadlessTestTest, CanTestDifferentGamesSequentially) {
 
 // =============================== Error paths ================================
 
+// Verifies that an unknown game name fails when testing all variants.
 TEST_F(HeadlessTestTest, UnknownGameNameFails) {
     const char *name = "definitely_not_a_real_game_name";
     ASSERT_FALSE(IsInternalGameName(name));
     EXPECT_NE(HeadlessTest(name, -1, kSeed, kStandardVerbosity), kSuccess);
 }
 
+// Verifies that an unknown game name fails when testing one variant.
 TEST_F(HeadlessTestTest, UnknownGameNameWithExplicitVariantFails) {
     const char *name = "definitely_not_a_real_game_name";
     ASSERT_FALSE(IsInternalGameName(name));
     EXPECT_NE(HeadlessTest(name, 0, kSeed, kStandardVerbosity), kSuccess);
 }
 
+// Verifies that an empty game name fails.
 TEST_F(HeadlessTestTest, EmptyGameNameFails) {
     ASSERT_FALSE(IsInternalGameName(""));
     EXPECT_NE(HeadlessTest("", -1, kSeed, kStandardVerbosity), kSuccess);
 }
 
+// Verifies that a formal game name is not accepted in place of an internal
+// name.
 TEST_F(HeadlessTestTest, FormalNameIsNotAcceptedAsInternalName) {
     const Game *const *games = GameListGetAllGames();
     const char *formal_name = nullptr;
@@ -265,6 +350,7 @@ TEST_F(HeadlessTestTest, FormalNameIsNotAcceptedAsInternalName) {
               kSuccess);
 }
 
+// Verifies that the first variant ID out of range fails.
 TEST_F(HeadlessTestTest, VariantIdEqualToNumVariantsFails) {
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
     const int num_variants = GetNumVariants(kVariantGameName);
@@ -275,6 +361,7 @@ TEST_F(HeadlessTestTest, VariantIdEqualToNumVariantsFails) {
         kSuccess);
 }
 
+// Verifies that the largest variant ID fails.
 TEST_F(HeadlessTestTest, HugeVariantIdFails) {
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
     EXPECT_NE(
@@ -282,14 +369,82 @@ TEST_F(HeadlessTestTest, HugeVariantIdFails) {
         kSuccess);
 }
 
+// Verifies that a failed call does not affect the next one.
 TEST_F(HeadlessTestTest, ValidGameStillPassesAfterFailedCall) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
     EXPECT_NE(HeadlessTest("definitely_not_a_real_game_name", -1, kSeed,
                            kStandardVerbosity),
               kSuccess);
     GameManagerFinalize();
-    EXPECT_EQ(HeadlessTest(kSimpleGameName, -1, kSeed, kStandardVerbosity),
+    EXPECT_EQ(HeadlessTest(kMockGameName, -1, kSeed, kStandardVerbosity),
               kSuccess);
+}
+
+// Verifies that a solver test error is returned and that its explanation is
+// printed.
+TEST_F(HeadlessTestTest, SolverTestErrorIsReturnedAndExplained) {
+    MockGame mock(kMockGameName, {BrokenTinyRegular()});
+    mock.Register();
+    const Captured captured = gamesman_test::Capture(temp_dir_, [] {
+        return HeadlessTest(kMockGameName, 0, kSeed, kStandardVerbosity);
+    });
+
+    EXPECT_EQ(captured.result, kTierSolverTestIllegalChildPosError)
+        << "stdout:\n"
+        << captured.out << "stderr:\n"
+        << captured.err;
+    const std::string explanation =
+        kRegularSolver.ExplainTestError(kTierSolverTestIllegalChildPosError);
+    EXPECT_NE(captured.out.find(explanation), std::string::npos)
+        << "stdout:\n"
+        << captured.out;
+}
+
+// Verifies that testing all variants stops at the first variant that fails
+// the solver tests and returns its error.
+TEST_F(HeadlessTestTest, AllVariantsStopAtFirstSolverTestError) {
+    MockGame mock(kMockGameName,
+                  {TinyRegular(), BrokenTinyRegular(), TinyRegular()},
+                  ThreeVariants());
+    mock.Register();
+
+    EXPECT_EQ(HeadlessTest(kMockGameName, -1, kSeed, kStandardVerbosity),
+              kTierSolverTestIllegalChildPosError);
+    EXPECT_TRUE(SelectedAnywhere(mock.set_variant_option_calls(), 1));
+    EXPECT_FALSE(SelectedAnywhere(mock.set_variant_option_calls(), 2));
+}
+
+// Verifies that testing all variants stops at the first variant that cannot
+// be selected and returns its error.
+TEST_F(HeadlessTestTest, AllVariantsStopAtFirstVariantError) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, ThreeVariants());
+    mock.Register();
+    // Any error code distinct from those the Game Manager uses itself.
+    constexpr int kInjectedError = kGameInitFailureError;
+    mock.faults().set_variant_option_failures[{0, 1}] = kInjectedError;
+
+    EXPECT_EQ(HeadlessTest(kMockGameName, -1, kSeed, kStandardVerbosity),
+              kInjectedError);
+    EXPECT_FALSE(SelectedAnywhere(mock.set_variant_option_calls(), 2));
+}
+
+// Verifies that a game that fails to initialize is reported as not found,
+// whether one variant or all variants are tested.
+TEST_F(HeadlessTestTest, InitFailureIsReported) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()});
+    mock.Register();
+    mock.faults().init_error = kGameInitFailureError;
+
+    for (int variant_id : {0, -1}) {
+        SCOPED_TRACE("variant_id = " + std::to_string(variant_id));
+        EXPECT_EQ(
+            HeadlessTest(kMockGameName, variant_id, kSeed, kStandardVerbosity),
+            kIllegalGameNameError);
+    }
 }
 
 }  // namespace
