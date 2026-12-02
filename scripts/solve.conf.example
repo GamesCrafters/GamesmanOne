@@ -1,17 +1,13 @@
-# Settings for scripts/solve.sh, which runs on nyc.
-# Copy to ~/.gamesman_solve.conf on nyc and fill in.
+# Optional settings for scripts/solve.sh (runs on nyc). You do not need this
+# file: the script asks for your Savio username and uses the defaults below.
+# To change any of them, copy this to ~/.gamesman_solve.conf (or point
+# GAMESMAN_SOLVE_CONF at your own copy) and uncomment what you need.
 
-# How nyc logs in to Savio (you type your PIN + authenticator code).
-SAVIO=YOUR_SAVIO_USER@hpc.brc.berkeley.edu
-# GamesmanOne folder on Savio, with bin/gamesman built and this script pulled.
-SAVIO_GAMESMAN=/global/scratch/users/YOUR_SAVIO_USER/GamesmanOne
-# Where Savio keeps solved boards (default: $SAVIO_GAMESMAN/data).
-# SAVIO_DATA=/global/scratch/users/YOUR_SAVIO_USER/GamesmanOne/data
-SAVIO_ACCOUNT=fc_gamecrafters
-SAVIO_PARTITION=savio3_htc
-
-# GamesmanOne folder on nyc that serves the website (default: ~/GamesmanOne).
-NYC_GAMESMAN=$HOME/GamesmanOne
-
-# Optional: Slurm emails this address when a solve ends or fails.
-# MAIL=you@berkeley.edu
+# SAVIO_USER=your_savio_username            # skip the username question
+# SAVIO_GAMESMAN=/global/scratch/users/$SAVIO_USER/GamesmanOne
+# SAVIO_DATA=$SAVIO_GAMESMAN/data
+# SAVIO_HOST=hpc.brc.berkeley.edu
+# SAVIO_ACCOUNT=fc_gamecrafters
+# SAVIO_PARTITION=savio3_htc
+# NYC_GAMESMAN=$HOME/GamesmanOne
+# MAIL=you@berkeley.edu                     # Slurm emails you when a job ends

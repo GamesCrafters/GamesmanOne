@@ -27,7 +27,9 @@
 # the copy matches file for file, and nyc's own bin/gamesman reads the same
 # start value as Savio. If that last check fails, the old copy is restored.
 #
-# Settings: ~/.gamesman_solve.conf (see scripts/solve.conf.example).
+# It asks for your Savio username; your Savio folder is assumed to be
+# /global/scratch/users/<username>/GamesmanOne. Other settings have team
+# defaults (see scripts/solve.conf.example to change any of them).
 #
 # Internal: "solve.sh here <game> <variant> --data <folder>" solves on the
 # current machine. Savio jobs and bt_all.sbatch use it.
@@ -136,17 +138,25 @@ if [ "$CMD" = here ]; then
 fi
 
 # ---- Settings (nyc side) ----
+# Team defaults. Nothing to edit: the script asks for your Savio username.
+# To override any of these, set it in your environment or in an optional
+# settings file (GAMESMAN_SOLVE_CONF, default ~/.gamesman_solve.conf).
 CONF=${GAMESMAN_SOLVE_CONF:-$HOME/.gamesman_solve.conf}
-[ -f "$CONF" ] || die "no settings file $CONF (copy scripts/solve.conf.example)"
 # shellcheck source=/dev/null
-source "$CONF"
-: "${SAVIO:?set SAVIO in $CONF}"
-: "${SAVIO_GAMESMAN:?set SAVIO_GAMESMAN in $CONF}"
-: "${SAVIO_DATA:=$SAVIO_GAMESMAN/data}"
-: "${SAVIO_ACCOUNT:?set SAVIO_ACCOUNT in $CONF}"
+[ -f "$CONF" ] && source "$CONF"
+: "${SAVIO_HOST:=hpc.brc.berkeley.edu}"
+: "${SAVIO_ACCOUNT:=fc_gamecrafters}"
 : "${SAVIO_PARTITION:=savio3_htc}"
 : "${NYC_GAMESMAN:=$HOME/GamesmanOne}"
 : "${MAIL:=}"
+if [ -z "${SAVIO_USER:-}" ]; then
+    read -rp "Savio username: " SAVIO_USER
+    [ -n "$SAVIO_USER" ] || die "need a Savio username"
+fi
+SAVIO=$SAVIO_USER@$SAVIO_HOST
+# Your GamesmanOne folder on Savio (built, on the same branch as nyc).
+: "${SAVIO_GAMESMAN:=/global/scratch/users/$SAVIO_USER/GamesmanOne}"
+: "${SAVIO_DATA:=$SAVIO_GAMESMAN/data}"
 PARTITION=${PARTITION:-$SAVIO_PARTITION}
 [ -x "$NYC_GAMESMAN/bin/gamesman" ] || die "no $NYC_GAMESMAN/bin/gamesman; is this nyc? (set NYC_GAMESMAN)"
 NYC_DATA=$NYC_GAMESMAN/data
@@ -286,6 +296,7 @@ STATE=
 [ "$JOB" != none ] && STATE=$(sacct -j "$JOB" -X -n -P -o JobName,State 2>/dev/null | head -1)
 echo "value=$(cat "$DIR/.start_value")"
 echo "job=$JOB"
+echo "commit=$(cat "$DIR/.solved_commit" 2>/dev/null)"
 echo "jobstate=${STATE%% *}"
 echo "name=$(board_name "$GM" "$GAME" "$V")"
 echo "tree=$(cat "$DIR/.game_tree" 2>/dev/null || game_tree "$GM" "$GAME")"
@@ -293,11 +304,11 @@ echo "size=$(folder_size "$DIR")"
 echo "bytes=$(du -sb --exclude=analysis "$DIR" | cut -f1)"
 EOF
         ) || { echo "   could not read $DIR on Savio"; return 1; }
-        local value job jobstate name tree size bytes
+        local value job jobstate name tree size bytes commit
         value=$(sed -n 's/^value=//p' <<< "$INFO"); job=$(sed -n 's/^job=//p' <<< "$INFO")
         jobstate=$(sed -n 's/^jobstate=//p' <<< "$INFO"); name=$(sed -n 's/^name=//p' <<< "$INFO")
         tree=$(sed -n 's/^tree=//p' <<< "$INFO"); size=$(sed -n 's/^size=//p' <<< "$INFO")
-        bytes=$(sed -n 's/^bytes=//p' <<< "$INFO")
+        bytes=$(sed -n 's/^bytes=//p' <<< "$INFO"); commit=$(sed -n 's/^commit=//p' <<< "$INFO")
 
         # 1. The solve finished and passed its own checks.
         [ -n "$value" ] || { echo "   not solved on Savio yet (or the solve failed); see: solve.sh status $GAME"; return 1; }
@@ -314,7 +325,12 @@ EOF
         [[ $tree == *-dirty ]] && echo "   WARNING: solved from uncommitted game code ($tree)"
         # 4. Not already live, unless --force.
         if [ -s "$LIVE_DIR/.start_value" ]; then
-            if [ "$(cat "$LIVE_DIR/.solve_job" 2>/dev/null)" = "$job" ] && [ "$job" != none ]; then
+            # Same solve already live: same job, or (for boards copied by the
+            # old script, which kept no job id) same commit and start value.
+            if { [ "$job" != none ] && [ "$(cat "$LIVE_DIR/.solve_job" 2>/dev/null)" = "$job" ]; } ||
+               { [ ! -e "$LIVE_DIR/.solve_job" ] && [ -n "$commit" ] &&
+                 [ "$(cat "$LIVE_DIR/.solved_commit" 2>/dev/null)" = "$commit" ] &&
+                 [ "$(cat "$LIVE_DIR/.start_value")" = "$value" ]; }; then
                 echo "   already live ($(cat "$LIVE_DIR/.start_value")), skipped"; return 2
             fi
             [ $FORCE = 1 ] || { echo "   a different solve is live ($(cat "$LIVE_DIR/.start_value")); --force to replace it"; return 1; }
