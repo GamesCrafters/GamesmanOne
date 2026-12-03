@@ -36,7 +36,8 @@
 # the copy matches file for file, and nyc's own bin/gamesman reads the same
 # start value as Savio. If that last check fails, the old copy is restored.
 #
-# It asks for your Savio username; your Savio folder is assumed to be
+# It asks for your Savio username and, on submit, your email (Slurm emails
+# you when each solve ends or fails); your Savio folder is assumed to be
 # /global/scratch/users/<username>/GamesmanOne. Other settings have team
 # defaults (see scripts/solve.conf.example to change any of them).
 #
@@ -259,6 +260,8 @@ submit)
     REPO_URL=$(git -C "$NYC_GAMESMAN" remote get-url origin)
     git -C "$NYC_GAMESMAN" diff --quiet HEAD -- "src/games/$GAME" \
         || echo "WARNING: nyc has uncommitted changes to src/games/$GAME; Savio will build the committed code"
+    # nyc's account is shared, so ask who should hear when the solves end.
+    [ -n "$MAIL" ] || read -rp "Your email, for when the solves end (Enter to skip): " MAIL
     savio_login
     # The jobs run this same script, so Savio gets a copy of it.
     "$SSH" "${SSH_OPTS[@]}" "$SAVIO" 'mkdir -p ~/.gamesman_solve && cat > ~/.gamesman_solve/solve.sh' < "$0" \

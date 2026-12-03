@@ -10,4 +10,5 @@
 # SAVIO_ACCOUNT=fc_gamecrafters
 # SAVIO_PARTITION=savio3_htc
 # NYC_GAMESMAN=$HOME/GamesmanOne
-# MAIL=you@berkeley.edu                     # Slurm emails you when a job ends
+# MAIL=you@berkeley.edu                     # skip the email question (nyc's account
+#                                           # is shared: only set this in your own copy)
