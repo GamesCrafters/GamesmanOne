@@ -434,7 +434,7 @@ static Value RegularSolverGetValue(TierPosition tier_position) {
     int error = DbManagerProbeInit(&probe);
     if (error != 0) {
         NotReached(
-            "RegularSolverGetRemoteness: failed to initialize DbProbe, most "
+            "RegularSolverGetValue: failed to initialize DbProbe, most "
             "likely ran out of memory");
     }
     Value ret = DbManagerProbeValue(&probe, canonical);
