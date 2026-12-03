@@ -1,16 +1,25 @@
 #!/bin/bash
 # solve.sh: solve GamesmanOne boards on Savio and put them live on nyc.
 #
-# Run on nyc (gamescrafters@nyc.cs.berkeley.edu), from anywhere. Savio cannot
-# connect to nyc, so nyc does all the connecting. You log in to Savio
-# (PIN + authenticator code) once per command.
+# Run on nyc (gamescrafters@nyc.cs.berkeley.edu), from anywhere. You log in
+# to Savio (PIN + authenticator code) once per command that needs it.
 #
 #   solve.sh submit  <game> <board>...      send solve jobs to Savio; returns at once
 #   solve.sh status  <game>                 every board: queued, running, failed, solved, live
-#   solve.sh publish <game> <board>...|all  pull solved boards from Savio and put them live
+#   solve.sh publish <game>                 put live every board Savio has sent to nyc
+#                                           (no Savio login)
+#   solve.sh publish <game> <board>...|all  same, pulling from Savio any board that
+#                                           has not arrived on nyc
 #
 #   e.g. solve.sh submit breakthrough 3x7_p2     (Slurm emails you when it ends)
-#        solve.sh publish breakthrough all       (later)
+#        solve.sh publish breakthrough           (later)
+#
+# When a solve finishes, its job sends the board to nyc's ~/staging folder by
+# itself, through Savio's data transfer node (dtn.brc.berkeley.edu, the only
+# Savio machine nyc's firewall lets in). It uses a key at ~/.ssh/nyc_copy on
+# Savio that nyc only allows to copy files into ~/staging. Without that key,
+# or if the copy fails, nothing breaks: publish pulls the board from Savio.
+# A board never goes live by itself; publish checks it first.
 #
 # <board> is a board name from the game's size list (e.g. 3x7_p2) or a
 # variant number (e.g. 28).
@@ -142,6 +151,29 @@ if [ "$CMD" = here ]; then
     printf '%d:%02d:%02d\n' $((ELAPSED/3600)) $((ELAPSED%3600/60)) $((ELAPSED%60)) > "$DIR/.solve_time"
     echo "$VALUE" > "$DIR/.start_value"
     echo "Solved: $GAME $VARIANT ($NAME), start position = $VALUE"
+    # Send the board to nyc's staging folder. Compute nodes cannot reach nyc,
+    # so the copy runs on the data transfer node. The <variant>.done file
+    # goes last: publish only trusts a board whose .done matches its files.
+    KEY=${NYC_COPY_KEY:-$HOME/.ssh/nyc_copy}
+    DTN=${SAVIO_DTN:-dtn.brc.berkeley.edu}
+    NYC=${NYC_COPY_TO:-gamescrafters@nyc.cs.berkeley.edu}
+    if [ -r "$KEY" ]; then
+        SIZE=$(folder_size "$DIR")
+        echo "Sending to nyc: $SIZE"
+        DONE=$HERE_DATA/$GAME/$VARIANT.done
+        printf '%s|%s\n' "$SIZE" "$VALUE" > "$DONE"
+        RSH="ssh -i $KEY -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+        if ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$DTN" \
+            "rsync -aR --partial --delete --exclude analysis -e '$RSH' '$HERE_DATA/./$GAME/$VARIANT/' '$NYC:./' &&
+             rsync -aR -e '$RSH' '$HERE_DATA/./$GAME/$VARIANT.done' '$NYC:./'"; then
+            echo "Sent to nyc. Put it live with: solve.sh publish $GAME"
+        else
+            echo "WARNING: could not send to nyc; publish will pull it from Savio instead"
+        fi
+        rm -f "$DONE"
+    else
+        echo "No $KEY, so not sent to nyc; publish will pull it from Savio"
+    fi
     exit 0
 fi
 
@@ -341,14 +373,24 @@ EOF
 
 # ---- publish ----
 publish)
-    [ ${#BOARDS[@]} -ge 1 ] || usage
     LOCK=$STATE/publish.lock
     mkdir "$LOCK" 2>/dev/null || die "another publish is running (if not, remove $LOCK)"
     trap 'rmdir "$LOCK"' EXIT
-    savio_login
-    trap 'rmdir "$LOCK"; "$SSH" "${SSH_OPTS[@]}" -O exit "$SAVIO" 2>/dev/null || true' EXIT
+    # Boards Savio has sent: ~/staging/<game>/<variant> plus <variant>.done.
+    ARRIVED=${NYC_ARRIVED:-$HOME/staging}/$GAME
+    LOGGED_IN=0
+    login_once() {
+        [ $LOGGED_IN = 1 ] && return
+        savio_login
+        trap 'rmdir "$LOCK"; "$SSH" "${SSH_OPTS[@]}" -O exit "$SAVIO" 2>/dev/null || true' EXIT
+        LOGGED_IN=1
+    }
 
-    if [ "${BOARDS[*]}" = all ]; then
+    if [ ${#BOARDS[@]} = 0 ]; then
+        mapfile -t VARIANTS < <(ls "$ARRIVED" 2>/dev/null | sed -n 's/^\([0-9]*\)\.done$/\1/p' | sort -n)
+        [ ${#VARIANTS[@]} -gt 0 ] || die "no $GAME boards have arrived from Savio (see: solve.sh status $GAME)"
+    elif [ "${BOARDS[*]}" = all ]; then
+        login_once
         mapfile -t VARIANTS < <(echo 'ls "$1" 2>/dev/null | grep -x "[0-9]*" | while read -r v; do
                 [ -s "$1/$v/.start_value" ] && echo "$v"; done | sort -n' \
             | on_savio "$SAVIO_DATA/$GAME")
@@ -367,7 +409,24 @@ publish)
         local STAGE=$NYC_DATA/.staging/$GAME/$V
         echo "== $V ($NAME)"
 
-        # Everything we need from Savio, in one round trip.
+        # A copy Savio sent is used if its files match its .done record;
+        # otherwise everything comes from Savio, in one round trip.
+        local SENT=$ARRIVED/$V FROM_SAVIO=1
+        if [ -s "$ARRIVED/$V.done" ] && [ -d "$SENT" ] &&
+           [ "$(folder_size "$SENT")" = "$(cut -d'|' -f1 "$ARRIVED/$V.done")" ]; then
+            FROM_SAVIO=0
+            INFO="value=$(cat "$SENT/.start_value" 2>/dev/null)
+job=$(cat "$SENT/.solve_job" 2>/dev/null || echo none)
+commit=$(cat "$SENT/.solved_commit" 2>/dev/null)
+jobstate=
+name=$(cat "$SENT/.board" 2>/dev/null)
+tree=$(cat "$SENT/.game_tree" 2>/dev/null)
+size=$(cut -d'|' -f1 "$ARRIVED/$V.done")
+bytes=$(du -sb --exclude=analysis "$SENT" | cut -f1)"
+            echo "   using the copy Savio sent to nyc"
+        else
+            [ -e "$ARRIVED/$V.done" ] && echo "   the copy Savio sent is incomplete; pulling from Savio instead"
+            login_once
         INFO=$(on_savio "$SAVIO_GAMESMAN" "$DIR" "$GAME" "$V" <<'EOF'
 GM=$1 DIR=$2 GAME=$3 V=$4
 [ -s "$DIR/.start_value" ] || { echo "value="; exit 0; }
@@ -384,6 +443,7 @@ echo "size=$(folder_size "$DIR")"
 echo "bytes=$(du -sb --exclude=analysis "$DIR" | cut -f1)"
 EOF
         ) || { echo "   could not read $DIR on Savio"; return 1; }
+        fi
         local value job jobstate name tree size bytes commit
         value=$(sed -n 's/^value=//p' <<< "$INFO"); job=$(sed -n 's/^job=//p' <<< "$INFO")
         jobstate=$(sed -n 's/^jobstate=//p' <<< "$INFO"); name=$(sed -n 's/^name=//p' <<< "$INFO")
@@ -418,12 +478,19 @@ EOF
         # 5. Enough disk on nyc: the board, plus 10% headroom.
         mkdir -p "$STAGE" || { echo "   cannot create $STAGE"; return 1; }
         local free; free=$(df -PB1 "$NYC_DATA" | awk 'NR==2 {print $4}')
-        [ "$free" -gt $((bytes + bytes / 10)) ] || { echo "   not enough disk on nyc: need $bytes bytes, $free free"; return 1; }
+        # (A copy Savio sent is already on this disk, so it needs no room.)
+        [ $FROM_SAVIO = 0 ] || [ "$free" -gt $((bytes + bytes / 10)) ] \
+            || { echo "   not enough disk on nyc: need $bytes bytes, $free free"; return 1; }
 
         # Pull into staging (resumes if interrupted), then check the copy.
-        echo "   pulling $size from Savio"
-        rsync -a --partial --delete --exclude analysis -e "$SSH ${SSH_OPTS[*]}" \
-            "$SAVIO:$DIR/" "$STAGE/" || { echo "   copy failed; rerun publish to resume"; return 1; }
+        if [ $FROM_SAVIO = 0 ]; then
+            rm -rf "$STAGE" && mv "$SENT" "$STAGE" || { echo "   could not move $SENT to $STAGE"; return 1; }
+            rm -f "$ARRIVED/$V.done"
+        else
+            echo "   pulling $size from Savio"
+            rsync -a --partial --delete --exclude analysis -e "$SSH ${SSH_OPTS[*]}" \
+                "$SAVIO:$DIR/" "$STAGE/" || { echo "   copy failed; rerun publish to resume"; return 1; }
+        fi
         local here; here=$(folder_size "$STAGE")
         [ "$here" = "$size" ] || { echo "   copy mismatch: Savio $size, nyc $here; rerun publish"; return 1; }
 
