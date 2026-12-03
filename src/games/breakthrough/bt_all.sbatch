@@ -1,16 +1,16 @@
 #!/bin/bash
-# bt_all.sbatch: solves every Breakthrough board in BOARDS, in story order, in
-# ONE Savio job, then prints a results table. Each board goes through
-# "scripts/solve.sh here", so it is solved and checked exactly like a board
-# sent with "solve.sh submit". Boards already solved are skipped, so if the job runs
-# out of time, just submit it again.
+# bt_all.sbatch: solve many Breakthrough boards in one Savio job, then print a
+# results table. Each board goes through "scripts/solve.sh here", just like a
+# board started with "solve.sh submit", so it is checked and sent to nyc the
+# same way. Solved boards are skipped: if the job runs out of time, submit it
+# again.
 #
-# Usage (Savio login node, from the GamesmanOne folder, after building):
+# On a Savio login node, from your GamesmanOne folder (after building):
 #   mkdir -p logs && sbatch src/games/breakthrough/bt_all.sbatch
-#   sbatch --export=ALL,BOARDS="6 7 8" src/games/breakthrough/bt_all.sbatch   # only some
+#   sbatch --export=ALL,BOARDS="6 7 8" src/games/breakthrough/bt_all.sbatch   # some boards
 #
-# Then, on nyc, put every solved board live:
-#   scripts/solve.sh publish breakthrough all
+# Then, on nyc, put them live:
+#   scripts/solve.sh publish breakthrough
 #
 #SBATCH --job-name=bt_all
 #SBATCH --account=fc_gamecrafters
@@ -28,8 +28,7 @@ BOARDS=${BOARDS:-$(seq 6 38)}
 
 cd "${SLURM_SUBMIT_DIR:-.}" || exit 1
 module purge 2>/dev/null; module load gcc/13.2.0 2>/dev/null
-# Solved boards go to DATA (default: data/ in this folder, which is where
-# solve.sh publish looks unless SAVIO_DATA says otherwise).
+# Boards are saved in DATA (default: data/ in this folder).
 DATA=${DATA:-$PWD/data}
 
 FAILED=()
