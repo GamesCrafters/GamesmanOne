@@ -23,6 +23,7 @@ The project was inspired by and based heavily on the [**GamesmanClassic**](https
     - [Interactive Mode](#interactive-mode)
     - [Headless CLI Mode](#headless-cli-mode)
     - [Web Service Interface](#web-service-interface)
+  - [Solving Large Boards on Savio](#solving-large-boards-on-savio)
   - [Running Tests](#running-tests)
     - [Unit Tests](#unit-tests)
     - [End-to-End (E2E) Tests](#end-to-end-e2e-tests)
@@ -229,6 +230,32 @@ To run the lightweight REST API microservice for [GamesCraftersUWAPI](https://gi
 python3 server.py
 ```
 This serves endpoints at `http://localhost:8084/<game_name>/<variant_id>/` and `http://localhost:8084/<game_name>/<variant_id>/<position>`.
+
+---
+
+## Solving Large Boards on Savio
+
+`scripts/solve.sh` solves boards on Savio and sends them to nyc, where they go live on the website automatically.
+
+**First time** (on a Savio login node, in your GamesmanOne folder):
+```bash
+scripts/solve.sh setup
+```
+If it prints a line, ask someone with access to nyc to add it to `~gamescrafters/.ssh/authorized_keys`, then run `setup` again until it says "Your key works." Optional settings are in `scripts/solve.conf.example`.
+
+**Each solve:**
+```bash
+scripts/solve.sh submit <game> <boards...> [--branch B]   # one Slurm job per board
+scripts/solve.sh status <game>                            # job state and nyc's answer per board
+```
+Boards can be numbers or names (e.g. `40` or `4x7_p2`). `--branch` fetches that branch and checks it out in this folder; the code is built first if needed. Other options: `--no-send`, `--force` (solve again and replace the live board), `--time`, `--partition`. If a send fails, run `scripts/solve.sh resend <game> <board>`.
+
+**What happens on nyc** (`scripts/publish.sh`): each board is checked (complete copy, same game code and board name as nyc's build, same "who wins") and then:
+- **live**: on the website. The previous copy is kept as `<board>.bak`.
+- **waiting**: nyc doesn't run this code yet (the branch isn't merged). It goes live after the code is merged and nyc rebuilds (checked for 30 days).
+- **failed**: the reason says what to fix.
+
+nyc's answer appears at the end of each job's log and in `status`. nyc only needs `scripts/publish.sh install` once, by someone with access.
 
 ---
 
