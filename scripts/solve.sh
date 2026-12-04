@@ -1,176 +1,346 @@
 #!/bin/bash
-# solve.sh: solve one game variant on Savio and publish it to nyc, in one line.
+# solve.sh: solve GamesmanOne boards on Savio; they go live on nyc by themselves.
+# Run it on a Savio login node, from your GamesmanOne folder.
 #
-#   scripts/solve.sh <game> <variant> [options]
-#   e.g. scripts/solve.sh breakthrough 34
+#   solve.sh submit <game> <board>...   start solve jobs and return
+#   solve.sh status <game>              each board: queued, running, solved, and
+#                                       its result on nyc
+#   solve.sh resend <game> <board>      send a solved board to nyc again
+#   solve.sh setup                      make your key for sending boards to nyc
 #
-# Solve on a Savio login node (or inside a job with --local), from the
-# GamesmanOne folder, after building bin/gamesman.
-# Upload from a computer that can reach nyc (Savio cannot; your Mac on the
-# VPN can): --fetch --upload-only pulls the solved board from Savio first.
+#   e.g.  scripts/solve.sh submit breakthrough 4x7_p2
 #
-# Steps:
-#   1. Solve on a compute node (waits for the job to finish).
-#   2. Check the solve finished, and save the start position's value.
-#   3. Copy data/<game>/<variant> to nyc (never overwrites without --force).
-#   4. Check the copy: same file count and size on both sides.
-#   5. Ask nyc's own bin/gamesman for the start value; it must match Savio's.
+# <board> is a name from the game's size list (4x7_p2) or a variant number (40).
 #
-# Options:
-#   --no-upload     only solve and check (steps 1-2)
-#   --upload-only   skip the solve; publish a board that is already solved
-#   --force         replace the board on nyc (the old copy is kept as .bak)
-#   --local         solve on this machine instead of submitting a Savio job
-#                   (used inside batch jobs such as breakthrough/bt_all.sbatch)
-#   --fetch         first copy the solved board from Savio (SAVIO, SAVIO_DATA)
-#                   into DATA here; use with --upload-only on your Mac
-#   --time HH:MM:SS job time limit (default 02:00:00)
+# Options for submit:
+#   --branch B        solve the code on branch B (default: what is checked out)
+#   --no-send         solve only; do not send the board to nyc
+#   --force           solve again even if solved, and replace the live board
+#   --time HH:MM:SS   time limit per job (default 02:00:00)
+#   --partition P     Savio partition (default savio3_htc)
 #
-# Settings: ~/.gamesman_solve.conf (see scripts/solve.conf.example).
+# Each job solves its board, checks it, and sends it to nyc, which puts it
+# live if nyc runs the same game code. If it doesn't yet (your branch isn't
+# merged), the board waits on nyc and goes live once your code is merged and
+# nyc rebuilds. You get an email with the result: live, waiting, or failed
+# and why.
+#
+# First time: run "solve.sh setup" and ask someone with access to nyc to add
+# the line it prints. Settings are optional; see scripts/solve.conf.example.
 
 set -euo pipefail
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 die() { echo "solve.sh: $*" >&2; exit 1; }
 
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=solve_common.sh
+source "$REPO/scripts/solve_common.sh"
+
+# ---- Settings: change any of these in ~/.gamesman_solve.conf ----
+CONF=${GAMESMAN_SOLVE_CONF:-$HOME/.gamesman_solve.conf}
+# shellcheck source=/dev/null
+[ -f "$CONF" ] && source "$CONF"
+: "${SAVIO_ACCOUNT:=fc_gamecrafters}"
+: "${SAVIO_PARTITION:=savio3_htc}"
+: "${SAVIO_DATA:=$REPO/data}"                       # where boards are solved
+: "${SAVIO_DTN:=dtn.brc.berkeley.edu}"              # the only Savio machine nyc lets in
+: "${SAVIO_DTN_IP:=169.229.176.18}"
+: "${NYC:=gamescrafters@nyc.cs.berkeley.edu}"
+: "${NYC_STAGING:=/home/gamescrafters/staging}"     # where boards arrive on nyc
+: "${NYC_KEY:=$HOME/.ssh/nyc_copy}"                 # made by "solve.sh setup"
+: "${MAIL:=}"
+
 # ---- Arguments ----
-[ $# -ge 2 ] || usage
-GAME=$1; VARIANT=$2; shift 2
-DO_SOLVE=1; DO_UPLOAD=1; FORCE=0; LOCAL=0; FETCH=0; TIME=02:00:00
+[ $# -ge 1 ] || usage
+CMD=$1; shift
+GAME=; BOARDS=(); BRANCH=; SEND=1; FORCE=0; TIME=02:00:00; PARTITION=$SAVIO_PARTITION
 while [ $# -gt 0 ]; do
     case $1 in
-        --no-upload) DO_UPLOAD=0 ;;
-        --upload-only) DO_SOLVE=0 ;;
+        --branch) BRANCH=$2; shift ;;
+        --no-send) SEND=0 ;;
         --force) FORCE=1 ;;
-        --local) LOCAL=1 ;;
-        --fetch) FETCH=1 ;;
         --time) TIME=$2; shift ;;
-        *) usage ;;
+        --partition) PARTITION=$2; shift ;;
+        --data) SAVIO_DATA=$2; shift ;;
+        --mail) MAIL=$2; shift ;;
+        -h|--help) usage ;;
+        -*) die "unknown option $1" ;;
+        *) if [ -z "$GAME" ] && [ "$CMD" != setup ]; then GAME=$1; else BOARDS+=("$1"); fi ;;
     esac
     shift
 done
-[[ $VARIANT =~ ^[0-9]+$ ]] || die "variant must be a number, got '$VARIANT'"
 
-# ---- Settings ----
-CONF=${GAMESMAN_SOLVE_CONF:-$HOME/.gamesman_solve.conf}
-[ -f "$CONF" ] || die "no settings file $CONF (copy scripts/solve.conf.example)"
-# shellcheck source=/dev/null
-source "$CONF"
-: "${SAVIO_ACCOUNT:?set SAVIO_ACCOUNT in $CONF}"
-: "${SAVIO_PARTITION:=savio3_htc}"
-: "${DATA:?set DATA in $CONF}"
-: "${NYC:?set NYC in $CONF}"
-: "${NYC_GAMESMAN:=GamesmanOne}"   # GamesmanOne folder on nyc, from its home
-: "${TRANSFER_HOST:=}"             # e.g. dtn.brc.berkeley.edu; empty = here
-: "${SAVIO:=savio}"                # ssh name of Savio (for --fetch)
-: "${SAVIO_DATA:=}"                # DATA folder on Savio (for --fetch)
+# ---- Sending to nyc ----
+# nyc only accepts connections from Savio's data transfer node, so every copy
+# runs there, using your key (it can only copy files in and out of nyc's
+# ~/staging).
+RSH="ssh -i $NYC_KEY -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+on_dtn() { ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SAVIO_DTN" "$@"; }
 
-[ -x bin/gamesman ] || die "run from the GamesmanOne folder after building bin/gamesman"
-DIR="$DATA/$GAME/$VARIANT"
-# Reuse one ssh connection per host for 10 minutes, so a password (Savio) is
-# asked once even when uploading many boards in a row.
-SSH_OPTS=(-o ConnectTimeout=10 -o ControlMaster=auto -o ControlPersist=10m
-          -o "ControlPath=$HOME/.ssh/cm-%r@%h-%p")
-mkdir -p logs
-LOG="logs/${GAME}_${VARIANT}.log"
-
-# Start position value as "win 9", read back from a database the same way
-# the front end does. Usage: start_value <gamesman binary> <data folder>
-start_value() {
-    local bin=$1 data=$2 pos q
-    pos=$("$bin" getstart "$GAME" "$VARIANT" | grep -o '"position": "[^"]*"' | head -1 | cut -d'"' -f4)
-    q=$("$bin" query --data-path="$data" -- "$GAME" "$VARIANT" "$pos")
-    echo "$(echo "$q" | grep -o '"positionValue": "[a-z]*"' | head -1 | cut -d'"' -f4)" \
-         "$(echo "$q" | grep -o '"remoteness": [0-9]*' | head -1 | awk '{print $2}')"
+# send_board NUMBER JOB
+# Copies the board to nyc as <board>.<job>/, then sends <board>.<job>.done,
+# which tells nyc the copy is finished.
+send_board() {
+    local dir=$SAVIO_DATA/$GAME/$1 tag=$1.$2
+    local done=$SAVIO_DATA/$GAME/$tag.done empty=$SAVIO_DATA/.empty
+    mkdir -p "$empty"
+    echo "$(folder_size "$dir")|$(cat "$dir/.start_value")" > "$done"
+    # rsync can only create one missing folder at a time, so make <game>/ first.
+    local rc=0
+    on_dtn "rsync -a --dirs -e '$RSH' '$empty/' '$NYC:$GAME/' &&
+            rsync -a --partial --delete --exclude analysis -e '$RSH' '$dir/' '$NYC:$GAME/$tag/' &&
+            rsync -a -e '$RSH' '$done' '$NYC:$GAME/'" || rc=1
+    rm -f "$done"
+    return $rc
 }
 
-# ---- 1. Solve ----
-if [ $DO_SOLVE = 1 ]; then
-    COMMIT=$(git rev-parse --short HEAD)
-    git diff --quiet HEAD -- src || COMMIT="$COMMIT-dirty"
-    WHERE=$SAVIO_PARTITION; [ $LOCAL = 1 ] && WHERE="this node"
-    echo "Solving $GAME $VARIANT on $WHERE (commit $COMMIT), log: $LOG"
-    START=$(date +%s)
-    if [ $LOCAL = 1 ]; then
-        # Already on a compute node: solve here, with all cores and ~90% of RAM.
-        export OMP_NUM_THREADS=${SLURM_CPUS_ON_NODE:-$(nproc)}
-        MEM=$(free -g | awk '/^Mem:/ {print int($2 * 0.9)}')
-        bin/gamesman solve "$GAME" "$VARIANT" --data-path="$DATA" -M "$MEM" > "$LOG" 2>&1 \
-            || die "solve failed; see $LOG"
+# nyc_result BOARD.JOB
+# Prints what nyc did with the board (e.g. "live: win 39"). Waits up to two
+# minutes for it; prints nothing if nyc hasn't answered by then.
+nyc_result() {
+    local file=$SAVIO_DATA/$GAME/.results/$1.result
+    mkdir -p "$(dirname "$file")"
+    rm -f "$file"
+    for _ in $(seq 12); do
+        sleep 10
+        if on_dtn "rsync -a -e '$RSH' '$NYC:$GAME/$1.result' '$file'" 2>/dev/null && [ -s "$file" ]; then
+            cat "$file"; return 0
+        fi
+    done
+}
+
+# notify SUBJECT  (message on stdin)
+# Emails the student, if they gave an email and Savio can send mail.
+notify() {
+    [ -n "$MAIL" ] || { cat > /dev/null; return 0; }
+    if command -v mail > /dev/null; then
+        mail -s "$1" "$MAIL" || true
+    elif [ -x /usr/sbin/sendmail ]; then
+        { echo "To: $MAIL"; echo "Subject: $1"; echo; cat; } | /usr/sbin/sendmail -t || true
     else
-        # --wait: this script continues only once the job has ended.
-        sbatch --wait --parsable --job-name="solve_${GAME}_${VARIANT}" \
-            --account="$SAVIO_ACCOUNT" --partition="$SAVIO_PARTITION" \
-            --nodes=1 --exclusive --time="$TIME" --output="$LOG" \
-            --wrap="module purge; module load gcc/13.2.0
-                    export OMP_NUM_THREADS=\$SLURM_CPUS_ON_NODE
-                    MEM=\$(free -g | awk '/^Mem:/ {print int(\$2 * 0.9)}')
-                    bin/gamesman solve $GAME $VARIANT --data-path=$DATA -M \$MEM" \
-            > /dev/null || die "solve job failed; see $LOG"
+        cat > /dev/null
     fi
+}
+can_email() { command -v mail > /dev/null || [ -x /usr/sbin/sendmail ]; }
+
+# variant_of BOARD: turns a board name (4x7_p2) into its number (40).
+variant_of() {
+    if [[ $1 =~ ^[0-9]+$ ]]; then echo "$1"; return; fi
+    local n
+    n=$(board_names "$REPO" "$GAME" | grep -nx -- "$1" | head -1 | cut -d: -f1)
+    [ -n "$n" ] || die "$GAME has no board named '$1' in this code"
+    echo $((n - 1))
+}
+
+case $CMD in
+
+# ---- here: what each Savio job runs ----
+#   solve.sh here <game> <number> [--data D] [--no-send] [--force] [--mail M]
+# Solves one board, saves a few small files next to it (its name, commit,
+# game code, job, time, who wins), sends it to nyc and emails the result.
+# .start_value is written last, so it only exists for a finished solve.
+here)
+    [ ${#BOARDS[@]} = 1 ] && [[ ${BOARDS[0]} =~ ^[0-9]+$ ]] || die "usage: solve.sh here <game> <variant>"
+    V=${BOARDS[0]}
+    JOB=${SLURM_JOB_ID:-0}
+    cd "$REPO"
+    [ -x bin/gamesman ] || die "build bin/gamesman first"
+    DIR=$SAVIO_DATA/$GAME/$V
+    mkdir -p "$DIR"
+    rm -f "$DIR/.start_value" "$DIR/.force"
+    NAME=$(board_name . "$GAME" "$V")
+    echo "Solving $GAME $V ($NAME), job $JOB, on $(hostname)"
+    START=$(date +%s)
+    # Use all cores and about 90% of the memory.
+    export OMP_NUM_THREADS=${SLURM_CPUS_ON_NODE:-$(nproc)}
+    MEM=$(free -g | awk '/^Mem:/ {print int($2 * 0.9)}')
+    FLAGS=(); [ $FORCE = 1 ] && FLAGS=(-f)
+    bin/gamesman solve "$GAME" "$V" --data-path="$SAVIO_DATA" -M "$MEM" "${FLAGS[@]}" || die "solve failed"
     ELAPSED=$(( $(date +%s) - START ))
-    echo "$COMMIT" > "$DIR/.solved_commit"
+    [ -z "$(find "$DIR" -name '*.tmp' -print -quit)" ] || die "$DIR has unfinished .tmp files"
+    VALUE=$(start_value bin/gamesman "$SAVIO_DATA" "$GAME" "$V")
+    [[ $VALUE =~ ^(win|lose|tie|draw)\ [0-9]+$ ]] || die "could not read the start value (got '$VALUE')"
+    echo "$NAME" > "$DIR/.board"
+    git rev-parse HEAD > "$DIR/.solved_commit"
+    game_code . "$GAME" > "$DIR/.game_tree"
+    echo "$JOB" > "$DIR/.solve_job"
     printf '%d:%02d:%02d\n' $((ELAPSED/3600)) $((ELAPSED%3600/60)) $((ELAPSED%60)) > "$DIR/.solve_time"
-fi
+    [ $FORCE = 1 ] && touch "$DIR/.force"
+    echo "$VALUE" > "$DIR/.start_value"
+    echo "Solved: $GAME $V ($NAME), start position = $VALUE"
 
-# ---- Fetch from Savio (when uploading from another computer) ----
-if [ $FETCH = 1 ]; then
-    [ -n "$SAVIO_DATA" ] || die "set SAVIO_DATA in $CONF to use --fetch"
-    mkdir -p "$DATA/$GAME"
-    echo "Fetching $GAME $VARIANT from $SAVIO"
-    rsync -a --exclude analysis -e "ssh ${SSH_OPTS[*]}" \
-        "$SAVIO:$SAVIO_DATA/$GAME/$VARIANT" "$DATA/$GAME/" \
-        || die "could not fetch $SAVIO:$SAVIO_DATA/$GAME/$VARIANT"
-fi
+    SUBJECT="$GAME $NAME"
+    if [ $SEND = 0 ]; then
+        notify "$SUBJECT: solved ($VALUE), not sent" <<< "Solved in $(cat "$DIR/.solve_time"), job $JOB. Not sent to nyc (--no-send)."
+    elif [ ! -r "$NYC_KEY" ]; then
+        echo "No key at $NYC_KEY, so not sent to nyc (run solve.sh setup)"
+        notify "$SUBJECT: solved ($VALUE), not sent" <<< "There is no key at $NYC_KEY to send it to nyc. Run 'solve.sh setup', then 'solve.sh resend $GAME $V'."
+    elif ! send_board "$V" "$JOB"; then
+        echo "Could not send to nyc"
+        notify "$SUBJECT: solved ($VALUE), could not send" <<< "Sending to nyc failed. Try again with: solve.sh resend $GAME $V"
+    else
+        RESULT=$(nyc_result "$V.$JOB")
+        echo "Sent to nyc. nyc: ${RESULT:-no result yet}"
+        notify "$SUBJECT: ${RESULT:-sent to nyc}" <<< "Solved in $(cat "$DIR/.solve_time"), job $JOB: $VALUE.
+nyc: ${RESULT:-no result yet; check later with 'solve.sh status $GAME'}"
+    fi
+    ;;
 
-# ---- 2. Check the solve ----
-[ -d "$DIR" ] || die "$DIR does not exist; solve it first"
-[ -z "$(find "$DIR" -name '*.tmp' -print -quit)" ] || die "$DIR has unfinished .tmp files"
-VALUE=$(start_value bin/gamesman "$DATA")
-[[ $VALUE =~ ^(win|lose|tie|draw)\ [0-9]+$ ]] || die "could not read the start value from $DIR (got '$VALUE')"
-echo "$VALUE" > "$DIR/.start_value"
-echo "Solved: $GAME $VARIANT, start position = $VALUE"
-[ $DO_UPLOAD = 1 ] || exit 0
+# ---- build: the Savio job that builds GamesmanOne before solving ----
+build)
+    cd "$REPO"
+    type module > /dev/null 2>&1 || source /etc/profile.d/lmod.sh 2>/dev/null || true
+    module purge 2>/dev/null || true
+    module load gcc/13.2.0 2>/dev/null || true
+    export PATH=$HOME/.local/bin:$PATH
+    if ! command -v cmake > /dev/null || ! command -v ninja > /dev/null; then
+        echo "Installing cmake and ninja (first time)"
+        python3 -m pip install --user -q cmake ninja || die "could not install cmake and ninja"
+    fi
+    echo "Building GamesmanOne $(git rev-parse --short HEAD) on $(hostname)"
+    rm -f .built_commit
+    cmake --preset release && cmake --build --preset release-build -j "${SLURM_CPUS_ON_NODE:-8}" \
+        || die "build failed"
+    git rev-parse HEAD > .built_commit
+    echo "Built bin/gamesman"
+    ;;
 
-# ---- 3. Copy to nyc ----
-# Runs a bash script (given on stdin) on nyc, whatever nyc's login shell is.
-on_nyc() { ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$NYC" bash -s -- "$@"; }
-REMOTE="$NYC_GAMESMAN/data/$GAME/$VARIANT"
-echo true | on_nyc || die "cannot reach $NYC (Savio cannot; run the upload from your Mac on the VPN with --fetch)"
-if echo 'test -e "$1"' | on_nyc "$REMOTE"; then
-    [ $FORCE = 1 ] || die "$REMOTE already exists on nyc; rerun with --force to replace it"
-    BAK="$REMOTE.bak.$(date +%Y%m%d-%H%M%S)"
-    echo "Moving the old copy on nyc to $BAK"
-    echo 'mv "$1" "$2"' | on_nyc "$REMOTE" "$BAK"
-fi
-echo 'mkdir -p "$1"' | on_nyc "$NYC_GAMESMAN/data/$GAME"
-# No slash after $DIR: rsync creates data/<game>/<variant> on nyc.
-RSYNC=(rsync -a --exclude analysis -e "ssh ${SSH_OPTS[*]}" "$DIR" "$NYC:$NYC_GAMESMAN/data/$GAME/")
-echo "Copying $DIR to $NYC"
-if [ -n "$TRANSFER_HOST" ]; then
-    ssh -A -o BatchMode=yes "$TRANSFER_HOST" "$(printf '%q ' "${RSYNC[@]}")"
-else
-    "${RSYNC[@]}"
-fi
+# ---- submit ----
+submit)
+    [ -n "$GAME" ] && [ ${#BOARDS[@]} -ge 1 ] || usage
+    command -v sbatch > /dev/null || die "run this on a Savio login node"
+    cd "$REPO"
+    ME=${USER:-$(id -un)}
+    # Count this folder's jobs that are still waiting or running; switching or
+    # rebuilding the code now would change it under them.
+    BUSY=$(squeue -h -u "$ME" -o '%j|%Z' | awk -F'|' -v d="$REPO" '$2 == d && $1 ~ /^(solve_|build_gamesman)/' | wc -l)
 
-# ---- 4. Check the copy ----
-# Prints "<files> files, <bytes> bytes" for folder $1, skipping analysis/.
-SIZE_SCRIPT='find "$1" -type f ! -path "*/analysis/*" -exec wc -c {} + |
-    awk "\$2 != \"total\" {n++; s+=\$1} END {printf \"%d files, %d bytes\n\", n, s}"'
-LOCAL=$(bash -c "$SIZE_SCRIPT" _ "$DIR")
-THERE=$(echo "$SIZE_SCRIPT" | on_nyc "$REMOTE")
-[ "$LOCAL" = "$THERE" ] || die "copy mismatch: Savio $LOCAL, nyc $THERE"
-echo "Copy checked: $LOCAL"
+    # 1. Switch to --branch, if given.
+    if [ -n "$BRANCH" ]; then
+        [ -z "$(git status --porcelain -- src scripts CMakeLists.txt CMakePresets.json cmake)" ] \
+            || die "this folder has uncommitted changes; commit or stash them first"
+        git fetch -q origin "$BRANCH" || die "no branch '$BRANCH' on GitHub (push it first)"
+        if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+            [ "$BUSY" = 0 ] || die "$BUSY jobs from this folder still use its current code; wait for them (solve.sh status $GAME)"
+            git checkout -q --detach FETCH_HEAD
+        fi
+        echo "Solving $BRANCH ($(git rev-parse --short HEAD))"
+    fi
+    if [ $SEND = 1 ] && [[ $(game_code . "$GAME") == *-dirty ]]; then
+        die "src/games/$GAME has uncommitted changes, so nyc could never match them; commit them, or use --no-send"
+    fi
+    [ $SEND = 0 ] || [ -r "$NYC_KEY" ] || echo "WARNING: no key at $NYC_KEY, so boards will not be sent to nyc; run: solve.sh setup"
+    VARIANTS=(); for b in "${BOARDS[@]}"; do VARIANTS+=("$(variant_of "$b")"); done
 
-# ---- 5. Check nyc reads it the same way ----
-SOLVED=$(cat "$DIR/.solved_commit" 2>/dev/null || echo unknown)
-NYC_COMMIT=$(echo 'git -C "$1" rev-parse --short HEAD' | on_nyc "$NYC_GAMESMAN")
-[ "${SOLVED%-dirty}" = "$NYC_COMMIT" ] \
-    || echo "WARNING: solved with commit $SOLVED, nyc is on $NYC_COMMIT; rebuild nyc if the game code differs."
-NYC_VALUE=$( { declare -f start_value; echo 'cd "$1" && GAME=$2 VARIANT=$3 start_value bin/gamesman data'; } \
-    | on_nyc "$NYC_GAMESMAN" "$GAME" "$VARIANT" 2>/dev/null || true)
-if [ "$NYC_VALUE" = "$VALUE" ]; then
-    echo "Live: nyc reads $GAME $VARIANT as $VALUE. Done."
-else
-    die "nyc reads '$NYC_VALUE' but Savio solved '$VALUE'; nyc's bin/gamesman probably needs a rebuild"
-fi
+    # 2. If this code isn't built yet, build it first (the solves wait for it).
+    mkdir -p logs
+    DEPEND=()
+    if [ "$(cat .built_commit 2>/dev/null)" != "$(git rev-parse HEAD)" ] || [ ! -x bin/gamesman ]; then
+        [ "$BUSY" = 0 ] || die "this code is not built, but $BUSY jobs from this folder use the current build; wait for them"
+        BID=$(sbatch --parsable --job-name=build_gamesman --account="$SAVIO_ACCOUNT" --partition="$PARTITION" \
+            --nodes=1 --cpus-per-task=8 --time=00:30:00 --chdir="$REPO" --output="logs/build_gamesman_%j.log" \
+            --wrap="bash $REPO/scripts/solve.sh build") || die "could not submit the build job"
+        echo "Building first: job $BID (log: logs/build_gamesman_$BID.log)"
+        DEPEND=(--dependency=afterok:"$BID" --kill-on-invalid-dep=yes)
+    fi
+
+    # 3. Ask who gets the emails.
+    if [ -z "$MAIL" ] && [ -t 0 ]; then
+        read -rp "Your email, for each board's result (Enter to skip): " MAIL
+    fi
+    MAILOPTS=()
+    if [ -n "$MAIL" ]; then
+        # Slurm emails if a job crashes; otherwise the job emails the result.
+        if can_email; then MAILOPTS=(--mail-type=FAIL); else MAILOPTS=(--mail-type=END,FAIL); fi
+        MAILOPTS+=(--mail-user="$MAIL")
+    fi
+    HERE_OPTS="--data $SAVIO_DATA${MAIL:+ --mail $MAIL}"
+    [ $SEND = 0 ] && HERE_OPTS+=" --no-send"
+    [ $FORCE = 1 ] && HERE_OPTS+=" --force"
+
+    # 4. Start one job per board.
+    for V in "${VARIANTS[@]}"; do
+        NAME=$(board_name . "$GAME" "$V")
+        JOBNAME=solve_${GAME}_$V
+        RUNNING=$(squeue -h -u "$ME" -n "$JOBNAME" -o %i | head -1)
+        if [ -n "$RUNNING" ]; then
+            echo "$V ($NAME): already queued or running as job $RUNNING, skipped"; continue
+        fi
+        if [ -s "$SAVIO_DATA/$GAME/$V/.start_value" ] && [ $FORCE = 0 ]; then
+            echo "$V ($NAME): already solved ($(cat "$SAVIO_DATA/$GAME/$V/.start_value")); --force to solve again, or resend to send it again"
+            continue
+        fi
+        ID=$(sbatch --parsable --job-name="$JOBNAME" --account="$SAVIO_ACCOUNT" --partition="$PARTITION" \
+            --nodes=1 --exclusive --time="$TIME" --chdir="$REPO" --output="logs/${JOBNAME}_%j.log" \
+            "${MAILOPTS[@]}" "${DEPEND[@]}" \
+            --wrap="module purge; module load gcc/13.2.0; bash $REPO/scripts/solve.sh here $GAME $V $HERE_OPTS") \
+            || { echo "$V ($NAME): sbatch failed" >&2; continue; }
+        echo "$V ($NAME): submitted as job $ID"
+    done
+    echo "Check with: scripts/solve.sh status $GAME"
+    ;;
+
+# ---- status ----
+status)
+    [ -n "$GAME" ] || usage
+    ME=${USER:-$(id -un)}
+    declare -A STATE TIME ID
+    # Each board's latest job (last 30 days), then any job waiting now.
+    while IFS='|' read -r id name state elapsed; do
+        v=${name#solve_${GAME}_}; STATE[$v]=${state%% *}; TIME[$v]=$elapsed; ID[$v]=$id
+    done < <(sacct -u "$ME" -S now-30days -X -n -P -o JobID,JobName,State,Elapsed 2>/dev/null \
+             | grep "|solve_${GAME}_[0-9]*|" || true)
+    while read -r id name state; do
+        v=${name#solve_${GAME}_}; STATE[$v]=$state; ID[$v]=$id; TIME[$v]=-
+    done < <(squeue -h -u "$ME" -o '%i %j %T' 2>/dev/null | grep " solve_${GAME}_[0-9]* " || true)
+    # Fetch nyc's results for this game (needs your key).
+    RES=$SAVIO_DATA/$GAME/.results
+    mkdir -p "$RES"
+    if [ -r "$NYC_KEY" ]; then
+        on_dtn "rsync -a --include='*.result' --exclude='*' -e '$RSH' '$NYC:$GAME/' '$RES/'" 2>/dev/null || true
+    fi
+    printf '%-4s %-10s %-11s %-10s %-10s %s\n' ID BOARD JOB TIME SOLVED NYC
+    for v in $( { printf '%s\n' "${!STATE[@]}"; ls "$SAVIO_DATA/$GAME" 2>/dev/null | grep -x '[0-9]*'; } | sort -nu); do
+        val=$(cat "$SAVIO_DATA/$GAME/$v/.start_value" 2>/dev/null || true)
+        # Show nyc's result for the solve that is here now.
+        res=$(cat "$RES/$v.$(cat "$SAVIO_DATA/$GAME/$v/.solve_job" 2>/dev/null).result" 2>/dev/null || true)
+        printf '%-4s %-10s %-11s %-10s %-10s %s\n' "$v" "$(board_name . "$GAME" "$v")" \
+            "${STATE[$v]:--}" "${TIME[$v]:--}" "${val:--}" "${res:--}"
+        case ${STATE[$v]:-} in FAILED|TIMEOUT|OUT_OF_MEMORY|CANCELLED|NODE_FAIL)
+            tail -n 2 "$REPO/logs/solve_${GAME}_${v}_${ID[$v]}.log" 2>/dev/null | sed 's/^/      | /' ;;
+        esac
+    done
+    ;;
+
+# ---- resend ----
+resend)
+    [ -n "$GAME" ] && [ ${#BOARDS[@]} = 1 ] || usage
+    V=$(variant_of "${BOARDS[0]}")
+    DIR=$SAVIO_DATA/$GAME/$V
+    [ -s "$DIR/.start_value" ] || die "$GAME $V is not solved here"
+    [ -r "$NYC_KEY" ] || die "no key at $NYC_KEY; run: solve.sh setup"
+    JOB=$(cat "$DIR/.solve_job")
+    echo "Sending $GAME $V ($(cat "$DIR/.board")) to nyc"
+    send_board "$V" "$JOB" || die "could not send to nyc"
+    echo "nyc: $(nyc_result "$V.$JOB")"
+    ;;
+
+# ---- setup ----
+setup)
+    if [ ! -f "$NYC_KEY" ]; then
+        mkdir -p "$(dirname "$NYC_KEY")"
+        ssh-keygen -q -t ed25519 -N "" -C "${USER:-me}@savio nyc-copy" -f "$NYC_KEY"
+    fi
+    echo "Ask someone with access to nyc to add this line to ~gamescrafters/.ssh/authorized_keys:"
+    echo
+    echo "from=\"$SAVIO_DTN_IP\",command=\"/usr/bin/rrsync $NYC_STAGING\",restrict $(cat "$NYC_KEY.pub")"
+    echo
+    echo "Then check it with: scripts/solve.sh setup   (it says 'Your key works.')"
+    if on_dtn "rsync --list-only -e '$RSH' '$NYC:'" > /dev/null 2>&1; then
+        echo "Your key works."
+    fi
+    ;;
+
+*) usage ;;
+esac

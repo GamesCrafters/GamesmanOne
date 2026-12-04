@@ -1,8 +1,12 @@
-# Settings for scripts/solve.sh. Copy to ~/.gamesman_solve.conf and fill in.
-SAVIO_ACCOUNT=fc_gamecrafters
-SAVIO_PARTITION=savio3_htc
-DATA=/global/scratch/users/YOUR_SAVIO_USER/GamesmanOne/data
-NYC=gamescrafters@nyc.cs.berkeley.edu
-NYC_GAMESMAN=GamesmanOne
-# Optional: copy through Savio's transfer node (recommended for big boards).
-# TRANSFER_HOST=dtn.brc.berkeley.edu
+# Optional settings for scripts/solve.sh (on Savio). Copy to
+# ~/.gamesman_solve.conf (or set GAMESMAN_SOLVE_CONF) and uncomment what you
+# need. Without this file, solve.sh asks for your email and uses the
+# defaults below.
+
+# MAIL=you@berkeley.edu                 # skip the email question
+# SAVIO_ACCOUNT=fc_gamecrafters
+# SAVIO_PARTITION=savio3_htc
+# SAVIO_DATA=<your GamesmanOne folder>/data
+# NYC_KEY=$HOME/.ssh/nyc_copy           # made by "solve.sh setup"
+# NYC=gamescrafters@nyc.cs.berkeley.edu
+# NYC_STAGING=/home/gamescrafters/staging
