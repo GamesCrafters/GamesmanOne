@@ -1,16 +1,16 @@
 #!/bin/bash
-# bt_all.sbatch: solves every Breakthrough board in BOARDS, in story order, in
-# ONE Savio job, then prints a results table. Each board goes through
-# scripts/solve.sh (--local --no-upload), so it is solved and checked exactly
-# like a one-off solve. Boards already solved are skipped, so if the job runs
-# out of time, just submit it again.
+# bt_all.sbatch: solve many Breakthrough boards in one Savio job, then print a
+# results table. Each board goes through "scripts/solve.sh here", just like a
+# board started with "solve.sh submit", so it is checked and sent to nyc the
+# same way. Solved boards are skipped: if the job runs out of time, submit it
+# again.
 #
-# Usage (Savio login node, from the GamesmanOne folder, after building):
+# On a Savio login node, from your GamesmanOne folder (after building):
 #   mkdir -p logs && sbatch src/games/breakthrough/bt_all.sbatch
-#   sbatch --export=ALL,BOARDS="6 7 8" src/games/breakthrough/bt_all.sbatch   # only some
+#   sbatch --export=ALL,BOARDS="6 7 8" src/games/breakthrough/bt_all.sbatch   # some boards
 #
-# Then publish every solved board to nyc (login node, connected with ssh -A):
-#   for id in $(seq 6 38); do scripts/solve.sh breakthrough $id --upload-only; done
+# Each board goes live on nyc by itself; check with:
+#   scripts/solve.sh status breakthrough
 #
 #SBATCH --job-name=bt_all
 #SBATCH --account=fc_gamecrafters
@@ -28,7 +28,8 @@ BOARDS=${BOARDS:-$(seq 6 38)}
 
 cd "${SLURM_SUBMIT_DIR:-.}" || exit 1
 module purge 2>/dev/null; module load gcc/13.2.0 2>/dev/null
-source "${GAMESMAN_SOLVE_CONF:-$HOME/.gamesman_solve.conf}" || exit 1
+# Boards are saved in DATA (default: data/ in this folder).
+DATA=${DATA:-$PWD/data}
 
 FAILED=()
 for id in $BOARDS; do
@@ -37,7 +38,7 @@ for id in $BOARDS; do
         continue
     fi
     echo "== $id: $(date '+%H:%M:%S')"
-    scripts/solve.sh breakthrough "$id" --local --no-upload || FAILED+=("$id")
+    scripts/solve.sh here breakthrough "$id" --data "$DATA" || FAILED+=("$id")
 done
 
 # Results table (also saved to logs/bt_results.tsv).
@@ -53,7 +54,7 @@ done
 column -t "$TABLE" 2>/dev/null || cat "$TABLE"
 
 if [ ${#FAILED[@]} -gt 0 ]; then
-    echo "FAILED boards: ${FAILED[*]} (see logs/breakthrough_<id>.log)"
+    echo "FAILED boards: ${FAILED[*]} (see this job's log)"
     exit 1
 fi
 echo "All boards solved."
