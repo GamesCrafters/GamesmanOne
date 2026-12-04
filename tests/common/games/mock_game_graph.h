@@ -53,7 +53,12 @@ constexpr Tier kMockRegularTier = 0;
 
 /** @brief A legal position of a mock game. */
 struct MockNode {
-    /** Value of the position if it is primitive, or `kUndecided` otherwise. */
+    /**
+     * Value of the position if it is primitive, which is one of `kLose`,
+     * `kTie`, or `kWin`, or `kUndecided` otherwise. Never `kDraw`: a draw means
+     * that both players can keep playing forever but neither can force a win
+     * or a tie, so it can only come from the moves.
+     */
     Value primitive = kUndecided;
 
     /** Moves available at this position, each paired with its child. */
@@ -121,10 +126,12 @@ const MockNode *FindNode(const MockGameGraph &graph,
  *   - the initial position is a legal position;
  *   - every tier has a non-negative size and every node lies in
  *     `[0, MockTier::size)`;
- *   - every primitive value is one of `kLose`, `kDraw`, `kTie`, `kWin`, or
- *     `kUndecided` for non-primitive positions;
+ *   - every primitive value is one of `kLose`, `kTie`, `kWin`, or
+ *     `kUndecided` for non-primitive positions. `kDraw` is not allowed, since
+ *     a draw is never primitive;
  *   - primitive positions have no moves;
- *   - moves are unique within each node;
+ *   - moves are unique within each node, although different moves may lead
+ *     to the same child;
  *   - every move leads to a legal position;
  *   - every node has a non-empty formal and a non-empty AutoGUI position
  *     string, and no two nodes in the graph share either string.

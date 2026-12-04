@@ -27,9 +27,10 @@ std::string Describe(TierPosition tier_position) {
     return out.str();
 }
 
+// A draw is never primitive: it means that play can go on forever.
 bool IsValidPrimitiveValue(Value value) {
-    return value == kUndecided || value == kLose || value == kDraw ||
-           value == kTie || value == kWin;
+    return value == kUndecided || value == kLose || value == kTie ||
+           value == kWin;
 }
 
 // Records a problem at `where` if `str`, a position string of kind `kind`, is
