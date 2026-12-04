@@ -12,13 +12,11 @@
 #include "common/games/mock_game_graphs.h"
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace gamesman_test {
 
-namespace {
-
-// Returns a node in `kMockRegularTier` with the given value and edges, and
-// position strings derived from `position`.
 MockNode RegularNode(Position position, Value primitive,
                      std::vector<std::pair<Move, Position>> edges) {
     MockNode node;
@@ -30,8 +28,6 @@ MockNode RegularNode(Position position, Value primitive,
     node.autogui = "1_" + std::to_string(position);
     return node;
 }
-
-}  // namespace
 
 MockGameGraph TinyRegular() {
     MockTier tier;

@@ -32,6 +32,19 @@ bool IsValidPrimitiveValue(Value value) {
            value == kTie || value == kWin;
 }
 
+// Records a problem at `where` if `str`, a position string of kind `kind`, is
+// empty or in `seen`, and adds it to `seen`.
+void CheckPositionString(const std::string &where, const char *kind,
+                         const std::string &str, std::set<std::string> *seen,
+                         std::vector<std::string> *problems) {
+    if (str.empty()) {
+        problems->push_back(where + " has an empty " + kind + " position");
+    } else if (!seen->insert(str).second) {
+        problems->push_back(where + " has duplicate " + kind + " position \"" +
+                            str + "\"");
+    }
+}
+
 }  // namespace
 
 const MockNode *FindNode(const MockGameGraph &graph,
@@ -48,6 +61,8 @@ const MockNode *FindNode(const MockGameGraph &graph,
 
 std::vector<std::string> Validate(const MockGameGraph &graph) {
     std::vector<std::string> problems;
+    std::set<std::string> formals;
+    std::set<std::string> autoguis;
     if (!FindNode(graph, graph.initial)) {
         problems.push_back("initial position " + Describe(graph.initial) +
                            " is not a legal position");
@@ -70,6 +85,10 @@ std::vector<std::string> Validate(const MockGameGraph &graph) {
             if (node.primitive != kUndecided && !node.edges.empty()) {
                 problems.push_back(where + " is primitive but has moves");
             }
+            CheckPositionString(where, "formal", node.formal, &formals,
+                                &problems);
+            CheckPositionString(where, "AutoGUI", node.autogui, &autoguis,
+                                &problems);
 
             std::set<Move> moves;
             for (const auto &[move, child] : node.edges) {

@@ -5,9 +5,10 @@
  * @brief Plain data model of a mock game as a graph of tier positions.
  *
  * @details A `MockGameGraph` describes a game completely: its tiers, the legal
- * positions in each tier, and the moves between them. The API adapters in
- * mock_game_api.h derive every solver API function from this description, so
- * all of them agree with each other unless a test deliberately replaces one.
+ * positions in each tier with their position strings, and the moves between
+ * them. The API adapters in mock_game_api.h derive every solver API and UWAPI
+ * function from this description, so all of them agree with each other unless
+ * a test deliberately replaces one.
  *
  * In this project, a "legal" position is one that is legal to the API, that
  * is, safe to pass to every other API function (see `IsLegalPosition` in
@@ -15,6 +16,10 @@
  * Here, the legal positions of a tier are exactly the keys of
  * `MockTier::nodes`, and every other position in `[0, MockTier::size)` is
  * illegal.
+ *
+ * As in a correct game, every legal position has a formal and an AutoGUI
+ * position string, and each string identifies one position. `Validate` checks
+ * this along with the rest of the graph.
  *
  * A regular (single-tier) game is a graph with exactly one tier,
  * `kMockRegularTier`.
@@ -54,10 +59,18 @@ struct MockNode {
     /** Moves available at this position, each paired with its child. */
     std::vector<std::pair<Move, TierPosition>> edges;
 
-    /** Formal position string, for UWAPI adapters. */
+    /**
+     * Formal position string, for UWAPI adapters. Must not be empty, and must
+     * be unique within the graph, not just within the tier: a correct game has
+     * a formal position for every legal position, and it identifies that tier
+     * position.
+     */
     std::string formal;
 
-    /** AutoGUI position string, for UWAPI adapters. */
+    /**
+     * AutoGUI position string, for UWAPI adapters. Must not be empty, and must
+     * be unique within the graph, for the same reasons as `formal`.
+     */
     std::string autogui;
 };
 
@@ -112,7 +125,9 @@ const MockNode *FindNode(const MockGameGraph &graph,
  *     `kUndecided` for non-primitive positions;
  *   - primitive positions have no moves;
  *   - moves are unique within each node;
- *   - every move leads to a legal position.
+ *   - every move leads to a legal position;
+ *   - every node has a non-empty formal and a non-empty AutoGUI position
+ *     string, and no two nodes in the graph share either string.
  *
  * @param[in] graph Graph to check.
  *

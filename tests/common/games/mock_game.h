@@ -8,8 +8,9 @@
  * object. After `Register()`, code under test can load it by name with
  * `GameManagerInitGame`, exactly like a real game. Tests customize behavior in
  * three ways:
- *   - by editing `game()` or `regular_solver_api()` before the game is
- *     initialized, for example to remove a function;
+ *   - by editing `game()`, `regular_solver_api()`, `uwapi()`, or
+ *     `uwapi_regular()` before the game is initialized, for example to remove
+ *     a function;
  *   - by setting `faults()`, which covers failures that a function pointer
  *     swap cannot express on its own;
  *   - by giving each variant its own graph.
@@ -43,6 +44,8 @@ extern "C" {
 #include "core/types/game/game.h"
 #include "core/types/game/game_variant.h"
 #include "core/types/gamesman_status.h"
+#include "core/types/uwapi/uwapi.h"
+#include "core/types/uwapi/uwapi_regular.h"
 }
 
 namespace gamesman_test {
@@ -97,8 +100,15 @@ class MockGame {
      * @brief Creates a mock regular game.
      *
      * @details The game uses the Regular Solver with
-     * `mock_game_api::regular::DefaultRegularSolverApi()`. It has no gameplay
-     * API or UWAPI, since nothing that uses mocks needs them yet.
+     * `mock_game_api::regular::DefaultRegularSolverApi()`, and a UWAPI whose
+     * `regular` member is
+     * `mock_game_api::regular::uwapi::DefaultUwapiRegular()`. It has no
+     * gameplay API, since nothing that uses mocks needs one yet.
+     *
+     * The graphs are deliberately not checked with `Validate`, so that a test
+     * can pass a broken graph, for example one with a move to an illegal
+     * position, to check how the code under test handles it. A test that
+     * relies on a consistent graph should check it with `Validate` itself.
      *
      * @pre No other `MockGame` is alive.
      *
@@ -160,6 +170,25 @@ class MockGame {
     RegularSolverApi &regular_solver_api() { return regular_solver_api_; }
 
     /**
+     * @brief Returns the UWAPI that `game().uwapi` points to.
+     *
+     * @details Its `regular` member points to `uwapi_regular()` and its `tier`
+     * member is `NULL`.
+     *
+     * @return Mutable reference. Changes take effect immediately.
+     */
+    Uwapi &uwapi() { return uwapi_; }
+
+    /**
+     * @brief Returns the regular UWAPI that `uwapi().regular` points to.
+     *
+     * @return Mutable reference. Changes take effect immediately.
+     */
+    UwapiRegular &uwapi_regular() { return uwapi_regular_; }
+
+    // TODO: add `uwapi_tier()` when the tier UWAPI adapters are implemented.
+
+    /**
      * @brief Returns the failures to inject.
      *
      * @return Mutable reference. Changes take effect on the next call.
@@ -207,6 +236,8 @@ class MockGame {
 
     Game game_ = {};
     RegularSolverApi regular_solver_api_ = {};
+    UwapiRegular uwapi_regular_ = {};
+    Uwapi uwapi_ = {};
     MockGameFaults faults_;
     std::vector<SetVariantOptionCall> calls_;
 

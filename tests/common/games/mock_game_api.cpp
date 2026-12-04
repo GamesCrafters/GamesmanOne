@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
 #include <vector>
 
 namespace gamesman_test {
@@ -52,6 +53,42 @@ const MockNode *RegularNodeOrFail(Position position, const char *caller) {
                       << ", which is not a legal position of the mock game";
     }
     return node;
+}
+
+// Returns whether `node` has a move `move`, recording a failure if it doesn't.
+bool HasMoveOrFail(const MockNode &node, Position position, Move move,
+                   const char *caller) {
+    for (const auto &edge : node.edges) {
+        if (edge.first == move) return true;
+    }
+    ADD_FAILURE() << caller << " called with move " << move
+                  << ", which is not available at mock position " << position;
+    return false;
+}
+
+// Returns a copy of `str` as a `CString`, or the null `CString` on failure.
+CString ToCString(const std::string &str) {
+    CString ret;
+    if (!CStringInitCopyCharArray(&ret, str.c_str())) {
+        ADD_FAILURE() << "out of memory copying \"" << str << "\"";
+        return CStringGetNull();
+    }
+    return ret;
+}
+
+// Returns `str`, the position string of kind `kind` of mock position
+// `position`, as a `CString`. Records a failure and returns the null `CString`
+// if `str` is empty, since a correct game has both position strings for every
+// legal position.
+CString PositionStringOrFail(const std::string &str, const char *kind,
+                             Position position) {
+    if (str.empty()) {
+        ADD_FAILURE() << "mock position " << position << " has no " << kind
+                      << " position string; a correct game has one for every "
+                         "legal position";
+        return CStringGetNull();
+    }
+    return ToCString(str);
 }
 
 }  // namespace
@@ -177,5 +214,97 @@ RegularSolverApi DefaultRegularSolverApi(void) {
 }
 
 }  // namespace mock_game_api::regular
+
+namespace mock_game_api::regular::uwapi {
+
+MoveArray GenerateMoves(Position position) {
+    MoveArray moves;
+    MoveArrayInit(&moves);
+    const MockNode *node = RegularNodeOrFail(position, "GenerateMoves");
+    if (!node) return moves;
+
+    for (const auto &edge : node->edges) {
+        if (!MoveArrayAppend(&moves, edge.first)) {
+            ADD_FAILURE() << "out of memory generating moves";
+            break;
+        }
+    }
+    return moves;
+}
+
+bool IsLegalFormalPosition(ReadOnlyString formal_position) {
+    const MockGameGraph *graph = RegularGraphOrFail("IsLegalFormalPosition");
+    if (!graph || !formal_position || !*formal_position) return false;
+
+    auto it = graph->tiers.find(kMockRegularTier);
+    if (it == graph->tiers.end()) return false;
+    for (const auto &entry : it->second.nodes) {
+        if (entry.second.formal == formal_position) return true;
+    }
+    return false;
+}
+
+Position FormalPositionToPosition(ReadOnlyString formal_position) {
+    const MockGameGraph *graph = RegularGraphOrFail("FormalPositionToPosition");
+    if (!graph) return -1;
+
+    auto it = graph->tiers.find(kMockRegularTier);
+    if (formal_position && *formal_position && it != graph->tiers.end()) {
+        for (const auto &[position, node] : it->second.nodes) {
+            if (node.formal == formal_position) return position;
+        }
+    }
+    ADD_FAILURE() << "FormalPositionToPosition called with \""
+                  << (formal_position ? formal_position : "(null)")
+                  << "\", which is not a legal formal position";
+    return -1;
+}
+
+CString PositionToFormalPosition(Position position) {
+    const MockNode *node =
+        RegularNodeOrFail(position, "PositionToFormalPosition");
+    if (!node) return CStringGetNull();
+    return PositionStringOrFail(node->formal, "formal", position);
+}
+
+CString PositionToAutoGuiPosition(Position position) {
+    const MockNode *node =
+        RegularNodeOrFail(position, "PositionToAutoGuiPosition");
+    if (!node) return CStringGetNull();
+    return PositionStringOrFail(node->autogui, "AutoGUI", position);
+}
+
+CString MoveToFormalMove(Position position, Move move) {
+    const MockNode *node = RegularNodeOrFail(position, "MoveToFormalMove");
+    if (!node || !HasMoveOrFail(*node, position, move, "MoveToFormalMove")) {
+        return CStringGetNull();
+    }
+    return ToCString("m" + std::to_string(move));
+}
+
+CString MoveToAutoGuiMove(Position position, Move move) {
+    const MockNode *node = RegularNodeOrFail(position, "MoveToAutoGuiMove");
+    if (!node || !HasMoveOrFail(*node, position, move, "MoveToAutoGuiMove")) {
+        return CStringGetNull();
+    }
+    return ToCString("a" + std::to_string(move));
+}
+
+UwapiRegular DefaultUwapiRegular(void) {
+    UwapiRegular api = {};
+    api.GenerateMoves = &GenerateMoves;
+    api.DoMove = &mock_game_api::regular::DoMove;
+    api.Primitive = &mock_game_api::regular::Primitive;
+    api.IsLegalFormalPosition = &IsLegalFormalPosition;
+    api.FormalPositionToPosition = &FormalPositionToPosition;
+    api.PositionToFormalPosition = &PositionToFormalPosition;
+    api.PositionToAutoGuiPosition = &PositionToAutoGuiPosition;
+    api.MoveToFormalMove = &MoveToFormalMove;
+    api.MoveToAutoGuiMove = &MoveToAutoGuiMove;
+    api.GetInitialPosition = &mock_game_api::regular::GetInitialPosition;
+    return api;
+}
+
+}  // namespace mock_game_api::regular::uwapi
 
 }  // namespace gamesman_test

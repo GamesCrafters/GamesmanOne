@@ -117,7 +117,10 @@ MockGame::MockGame(const std::string &name,
     game_.solver = &kRegularSolver;
     game_.solver_api = &regular_solver_api_;
     game_.gameplay_api = nullptr;  // Add when a test needs it.
-    game_.uwapi = nullptr;         // Add when a test needs it.
+    uwapi_regular_ = mock_game_api::regular::uwapi::DefaultUwapiRegular();
+    uwapi_.regular = &uwapi_regular_;
+    uwapi_.tier = nullptr;
+    game_.uwapi = &uwapi_;
     game_.Init = &MockGame::Init;
     game_.Finalize = &MockGame::Finalize;
     game_.GetCurrentVariant = &MockGame::GetCurrentVariant;
