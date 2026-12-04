@@ -1,0 +1,13 @@
+# Starts gamesman-publish.service when Savio sends a board to ~/staging, or
+# when nyc's autodeploy rebuilds the solver (which can release waiting boards).
+# Installed by "scripts/publish.sh install".
+[Unit]
+Description=Publish boards solved on Savio when they arrive
+
+[Path]
+PathExistsGlob=%h/staging/*/*.done
+PathChanged=%h/GamesmanOne/bin/.built_commit
+Unit=gamesman-publish.service
+
+[Install]
+WantedBy=default.target

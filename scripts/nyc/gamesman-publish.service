@@ -1,0 +1,7 @@
+# Runs scripts/publish.sh once. Started by gamesman-publish.path.
+[Unit]
+Description=Publish boards solved on Savio
+
+[Service]
+Type=oneshot
+ExecStart=%h/GamesmanOne/scripts/publish.sh
