@@ -1,4 +1,4 @@
-# Runs scripts/publish.sh once. Started by gamesman-publish.path.
+# Runs scripts/publish.sh once. gamesman-publish.path starts it.
 [Unit]
 Description=Publish boards solved on Savio
 

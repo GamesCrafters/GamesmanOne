@@ -1,32 +1,37 @@
 #!/bin/bash
 # publish.sh: put boards solved on Savio live on nyc. Runs on nyc.
 #
-#   publish.sh                         check the boards Savio sent and publish
-#                                      the ones that pass
-#   publish.sh status                  list the boards Savio sent and their results
+#   publish.sh                         check the boards that arrived and put
+#                                      the good ones live
+#   publish.sh status                  list the boards that arrived and what
+#                                      happened to each
 #   publish.sh retry <game> <board>    check a failed board again
-#   publish.sh install                 run publish.sh by itself whenever a board
-#                                      arrives or nyc's solver is rebuilt
-#                                      (once per machine)
+#   publish.sh install                 set nyc up to run this by itself (once)
 #
-# Savio sends each board to ~/staging/<game>/<board>.<job>/, then
-# <board>.<job>.done. A board goes live only if:
+# Once installed, this runs by itself whenever a board arrives from Savio, or
+# nyc's solver is rebuilt, and does nothing in between.
+#
+# Boards arrive in ~/staging/<game>/ as a folder named <board>.<job>, followed
+# by a <board>.<job>.done file that says the copy is finished. A board goes
+# live only if:
 #   1. all its files arrived,
-#   2. it was solved from the game code nyc's solver was built from
-#      (bin/.built_commit, written by nyc's autodeploy),
-#   3. its name matches nyc's board list,
-#   4. no other solve of it is live, unless it was solved with --force,
-#   5. nyc reads the same start value as Savio (otherwise it is undone).
+#   2. it was solved from the same game code nyc's solver was built from
+#      (the autodeploy records that commit in bin/.built_commit),
+#   3. its name matches nyc's list of boards,
+#   4. no other solve of the board is live (unless it was solved with --force),
+#   5. nyc reads the same "who wins" as Savio did. If not, the move is undone.
 #
-# Each board gets a result in ~/staging/<game>/<board>.<job>.result, which
-# solve.sh on Savio reads to email the student, and in ~/staging/publish.log:
-#   live      on the website (the previous copy is kept as <board>.bak)
-#   waiting   nyc's solver does not have this code yet (the branch is not
-#             merged). Checked again whenever nyc's solver is rebuilt;
-#             dropped after 30 days.
-#   failed    see the reason; fix it, then "publish.sh retry" (kept 30 days).
+# The outcome is saved next to the board (<board>.<job>.result), where Savio
+# picks it up to email the student, and in ~/staging/publish.log:
+#   live      on the website; the previous copy is kept as <board>.bak
+#   waiting   nyc does not run this code yet (the branch is not merged). It is
+#             checked again each time nyc's solver is rebuilt, for 30 days.
+#   failed    the reason says what to fix; then run "publish.sh retry".
+#             Kept for 30 days.
 
 set -euo pipefail
+
+case ${1:-run} in run|status|retry|install) ;; *) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;; esac
 
 GM=${NYC_GAMESMAN:-$HOME/GamesmanOne}
 STAGING=${NYC_STAGING:-$HOME/staging}
@@ -39,7 +44,8 @@ source "$GM/scripts/solve_common.sh"
 die() { echo "publish.sh: $*" >&2; exit 1; }
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
-# Records result $3... for board tag $2 of game $1, logging only changes.
+# set_result GAME BOARD.JOB MESSAGE...
+# Saves the outcome for Savio to read, and logs it if it changed.
 set_result() {
     local file=$STAGING/$1/$2.result msg=${*:3}
     [ "$(cat "$file" 2>/dev/null)" = "$msg" ] && return
@@ -47,19 +53,20 @@ set_result() {
     log "$1 $2: $msg"
 }
 
-# Checks board tag $2 of game $1 (marker file $3: .done or .waiting) and
-# publishes it if it passes.
+# publish_one GAME BOARD.JOB MARKER
+# Runs the five checks on one board and puts it live if it passes. MARKER is
+# its .done file (just arrived) or .waiting file (waiting for nyc's code).
 publish_one() {
     local game=$1 tag=$2 mark=$3
     local v=${tag%%.*} board=$STAGING/$1/$2 live=$DATA/$1/${tag%%.*}
     waiting() { set_result "$game" "$tag" "waiting: $*"; [ "$mark" = "${mark%.*}.waiting" ] || mv "$mark" "${mark%.*}.waiting"; }
     failed()  { set_result "$game" "$tag" "failed: $*";  mv "$mark" "${mark%.*}.failed"; }
 
-    # 1. Complete copy.
+    # 1. Every file arrived.
     if [ ! -d "$board" ] || [ "$(folder_size "$board")" != "$(cut -d'|' -f1 "$mark")" ]; then
         failed "the copy is incomplete; on Savio run: solve.sh resend $game $v"; return
     fi
-    # 2. Same game code as nyc's solver.
+    # 2. nyc's solver was built from the same game code.
     local built code
     built=$(cat "$GM/bin/.built_commit" 2>/dev/null || true)
     [ -n "$built" ] || { waiting "nyc's solver has no build record yet"; return; }
@@ -68,12 +75,12 @@ publish_one() {
     [[ $code == *-dirty ]] && { failed "it was solved from uncommitted code"; return; }
     [ "$code" = "$(game_code "$GM" "$game" "$built")" ] \
         || { waiting "nyc's $game code is different; it goes live once the code it was solved from is merged to main"; return; }
-    # 3. Same board name.
+    # 3. Same board name on both sides.
     local name here_name
     name=$(cat "$board/.board" 2>/dev/null || echo "?")
     here_name=$(board_name "$GM" "$game" "$v" "$built")
     [ "$name" = "$here_name" ] || { failed "board $v is '$name' on Savio but '$here_name' on nyc"; return; }
-    # 4. Not replacing another solve by accident.
+    # 4. Don't replace a different solve by accident.
     local want
     want=$(cat "$board/.start_value")
     if [ -s "$live/.start_value" ]; then
@@ -82,7 +89,7 @@ publish_one() {
         fi
         [ -e "$board/.force" ] || { failed "another solve of this board is live; solve again with --force to replace it"; return; }
     fi
-    # 5. Go live (renames on one disk, so instant), then check nyc reads it.
+    # 5. Swap it in (instant: just renames), then check nyc reads it right.
     rm -rf "$live.bak"
     [ -e "$live" ] && mv "$live" "$live.bak"
     mkdir -p "$DATA/$game"
@@ -102,18 +109,18 @@ case ${1:-run} in
 
 run)
     mkdir -p "$STAGING"
-    # One run at a time; a run that starts while another is going waits.
+    # Only one run at a time; a second run waits for the first.
     exec 9> "$STAGING/.publish.lock"
     flock 9
     shopt -s nullglob
-    # Failed boards are kept for a look, then cleared too.
+    # Clear failed boards older than 30 days.
     for mark in "$STAGING"/*/*.failed; do
         [ -n "$(find "$mark" -mtime +"$KEEP_WAITING_DAYS")" ] && rm -rf "${mark%.*}" "$mark"
     done
     for mark in "$STAGING"/*/*.done "$STAGING"/*/*.waiting; do
         game=$(basename "$(dirname "$mark")")
         tag=$(basename "${mark%.*}")
-        # Only real game folders and <board>.<job> names.
+        # Skip anything that isn't a real game and a <board>.<job> name.
         if [[ ! $game =~ ^[a-z0-9_]+$ ]] || [ ! -d "$GM/src/games/$game" ] || [[ ! $tag =~ ^[0-9]+\.[0-9]+$ ]]; then
             log "ignored $mark: not a known game or board"
             mv "$mark" "$mark.ignored"; continue
@@ -155,5 +162,4 @@ install)
     echo "Installed: publish.sh now runs when a board arrives or nyc's solver is rebuilt."
     ;;
 
--h|--help|*) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

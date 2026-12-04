@@ -1,6 +1,6 @@
-# Starts gamesman-publish.service when Savio sends a board to ~/staging, or
-# when nyc's autodeploy rebuilds the solver (which can release waiting boards).
-# Installed by "scripts/publish.sh install".
+# Runs publish.sh when a board arrives from Savio, or when the autodeploy
+# rebuilds nyc's solver (that can let waiting boards go live).
+# Set up with "scripts/publish.sh install".
 [Unit]
 Description=Publish boards solved on Savio when they arrive
 
