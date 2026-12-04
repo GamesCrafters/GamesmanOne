@@ -22,8 +22,8 @@
 # Each job solves its board, checks it, and sends it to nyc, which puts it
 # live if nyc runs the same game code. If it doesn't yet (your branch isn't
 # merged), the board waits on nyc and goes live once your code is merged and
-# nyc rebuilds. You get an email with the result: live, waiting, or failed
-# and why.
+# nyc rebuilds. Each job's log ends with nyc's answer (live, waiting, or
+# failed and why); "solve.sh status <game>" shows it for every board.
 #
 # First time: run "solve.sh setup" and ask someone with access to nyc to add
 # the line it prints. Settings are optional; see scripts/solve.conf.example.
@@ -49,7 +49,7 @@ CONF=${GAMESMAN_SOLVE_CONF:-$HOME/.gamesman_solve.conf}
 : "${NYC:=gamescrafters@nyc.cs.berkeley.edu}"
 : "${NYC_STAGING:=/home/gamescrafters/staging}"     # where boards arrive on nyc
 : "${NYC_KEY:=$HOME/.ssh/nyc_copy}"                 # made by "solve.sh setup"
-: "${MAIL:=}"
+: "${MAIL:=}"                                     # optional: Slurm emails here if a job crashes
 
 # ---- Arguments ----
 [ $# -ge 1 ] || usage
@@ -63,7 +63,6 @@ while [ $# -gt 0 ]; do
         --time) TIME=$2; shift ;;
         --partition) PARTITION=$2; shift ;;
         --data) SAVIO_DATA=$2; shift ;;
-        --mail) MAIL=$2; shift ;;
         -h|--help) usage ;;
         -*) die "unknown option $1" ;;
         *) if [ -z "$GAME" ] && [ "$CMD" != setup ]; then GAME=$1; else BOARDS+=("$1"); fi ;;
@@ -76,7 +75,11 @@ done
 # runs there, using your key (it can only copy files in and out of nyc's
 # ~/staging).
 RSH="ssh -i $NYC_KEY -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
-on_dtn() { ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SAVIO_DTN" "$@"; }
+# The dtn prints an lmod warning on every login; hide it.
+on_dtn() {
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SAVIO_DTN" "$@" \
+        2> >(grep -v '/lmod/' >&2 || true)
+}
 
 # send_board NUMBER JOB
 # Copies the board to nyc as <board>.<job>/, then sends <board>.<job>.done,
@@ -110,20 +113,6 @@ nyc_result() {
     done
 }
 
-# notify SUBJECT  (message on stdin)
-# Emails the student, if they gave an email and Savio can send mail.
-notify() {
-    [ -n "$MAIL" ] || { cat > /dev/null; return 0; }
-    if command -v mail > /dev/null; then
-        mail -s "$1" "$MAIL" || true
-    elif [ -x /usr/sbin/sendmail ]; then
-        { echo "To: $MAIL"; echo "Subject: $1"; echo; cat; } | /usr/sbin/sendmail -t || true
-    else
-        cat > /dev/null
-    fi
-}
-can_email() { command -v mail > /dev/null || [ -x /usr/sbin/sendmail ]; }
-
 # variant_of BOARD: turns a board name (4x7_p2) into its number (40).
 variant_of() {
     if [[ $1 =~ ^[0-9]+$ ]]; then echo "$1"; return; fi
@@ -136,9 +125,9 @@ variant_of() {
 case $CMD in
 
 # ---- here: what each Savio job runs ----
-#   solve.sh here <game> <number> [--data D] [--no-send] [--force] [--mail M]
+#   solve.sh here <game> <number> [--data D] [--no-send] [--force]
 # Solves one board, saves a few small files next to it (its name, commit,
-# game code, job, time, who wins), sends it to nyc and emails the result.
+# game code, job, time, who wins), sends it to nyc and prints nyc's answer.
 # .start_value is written last, so it only exists for a finished solve.
 here)
     [ ${#BOARDS[@]} = 1 ] && [[ ${BOARDS[0]} =~ ^[0-9]+$ ]] || die "usage: solve.sh here <game> <variant>"
@@ -170,20 +159,15 @@ here)
     echo "$VALUE" > "$DIR/.start_value"
     echo "Solved: $GAME $V ($NAME), start position = $VALUE"
 
-    SUBJECT="$GAME $NAME"
     if [ $SEND = 0 ]; then
-        notify "$SUBJECT: solved ($VALUE), not sent" <<< "Solved in $(cat "$DIR/.solve_time"), job $JOB. Not sent to nyc (--no-send)."
+        echo "Not sent to nyc (--no-send)"
     elif [ ! -r "$NYC_KEY" ]; then
-        echo "No key at $NYC_KEY, so not sent to nyc (run solve.sh setup)"
-        notify "$SUBJECT: solved ($VALUE), not sent" <<< "There is no key at $NYC_KEY to send it to nyc. Run 'solve.sh setup', then 'solve.sh resend $GAME $V'."
+        echo "No key at $NYC_KEY, so not sent to nyc. Run 'solve.sh setup', then 'solve.sh resend $GAME $V'"
     elif ! send_board "$V" "$JOB"; then
-        echo "Could not send to nyc"
-        notify "$SUBJECT: solved ($VALUE), could not send" <<< "Sending to nyc failed. Try again with: solve.sh resend $GAME $V"
+        echo "Could not send to nyc. Try again with: solve.sh resend $GAME $V"
     else
         RESULT=$(nyc_result "$V.$JOB")
-        echo "Sent to nyc. nyc: ${RESULT:-no result yet}"
-        notify "$SUBJECT: ${RESULT:-sent to nyc}" <<< "Solved in $(cat "$DIR/.solve_time"), job $JOB: $VALUE.
-nyc: ${RESULT:-no result yet; check later with 'solve.sh status $GAME'}"
+        echo "Sent to nyc. nyc: ${RESULT:-no result yet; check later with 'solve.sh status $GAME'}"
     fi
     ;;
 
@@ -245,17 +229,10 @@ submit)
         DEPEND=(--dependency=afterok:"$BID" --kill-on-invalid-dep=yes)
     fi
 
-    # 3. Ask who gets the emails.
-    if [ -z "$MAIL" ] && [ -t 0 ]; then
-        read -rp "Your email, for each board's result (Enter to skip): " MAIL
-    fi
+    # 3. Options for the jobs.
     MAILOPTS=()
-    if [ -n "$MAIL" ]; then
-        # Slurm emails if a job crashes; otherwise the job emails the result.
-        if can_email; then MAILOPTS=(--mail-type=FAIL); else MAILOPTS=(--mail-type=END,FAIL); fi
-        MAILOPTS+=(--mail-user="$MAIL")
-    fi
-    HERE_OPTS="--data $SAVIO_DATA${MAIL:+ --mail $MAIL}"
+    [ -n "$MAIL" ] && MAILOPTS=(--mail-type=FAIL --mail-user="$MAIL")
+    HERE_OPTS="--data $SAVIO_DATA"
     [ $SEND = 0 ] && HERE_OPTS+=" --no-send"
     [ $FORCE = 1 ] && HERE_OPTS+=" --force"
 
@@ -332,13 +309,14 @@ setup)
         mkdir -p "$(dirname "$NYC_KEY")"
         ssh-keygen -q -t ed25519 -N "" -C "${USER:-me}@savio nyc-copy" -f "$NYC_KEY"
     fi
-    echo "Ask someone with access to nyc to add this line to ~gamescrafters/.ssh/authorized_keys:"
-    echo
-    echo "from=\"$SAVIO_DTN_IP\",command=\"/usr/bin/rrsync $NYC_STAGING\",restrict $(cat "$NYC_KEY.pub")"
-    echo
-    echo "Then check it with: scripts/solve.sh setup   (it says 'Your key works.')"
     if on_dtn "rsync --list-only -e '$RSH' '$NYC:'" > /dev/null 2>&1; then
         echo "Your key works."
+    else
+        echo "Ask someone with access to nyc to add this line to ~gamescrafters/.ssh/authorized_keys:"
+        echo
+        echo "from=\"$SAVIO_DTN_IP\",command=\"/usr/bin/rrsync $NYC_STAGING\",restrict $(cat "$NYC_KEY.pub")"
+        echo
+        echo "Then run scripts/solve.sh setup again. It says 'Your key works.' once it is added."
     fi
     ;;
 

@@ -22,7 +22,7 @@
 #   5. nyc reads the same "who wins" as Savio did. If not, the move is undone.
 #
 # The outcome is saved next to the board (<board>.<job>.result), where Savio
-# picks it up to email the student, and in ~/staging/publish.log:
+# reads it (job log and "solve.sh status"), and in ~/staging/publish.log:
 #   live      on the website; the previous copy is kept as <board>.bak
 #   waiting   nyc does not run this code yet (the branch is not merged). It is
 #             checked again each time nyc's solver is rebuilt, for 30 days.
