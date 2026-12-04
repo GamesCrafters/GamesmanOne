@@ -1,9 +1,8 @@
 # Optional settings for scripts/solve.sh (on Savio). Copy to
 # ~/.gamesman_solve.conf (or set GAMESMAN_SOLVE_CONF) and uncomment what you
-# need. Without this file, solve.sh asks for your email and uses the
-# defaults below.
+# need. Without this file, solve.sh uses the defaults below.
 
-# MAIL=you@berkeley.edu                 # skip the email question
+# MAIL=you@berkeley.edu                 # Slurm emails you if a job crashes
 # SAVIO_ACCOUNT=fc_gamecrafters
 # SAVIO_PARTITION=savio3_htc
 # SAVIO_DATA=<your GamesmanOne folder>/data
