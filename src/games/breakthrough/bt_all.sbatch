@@ -9,8 +9,8 @@
 #   mkdir -p logs && sbatch src/games/breakthrough/bt_all.sbatch
 #   sbatch --export=ALL,BOARDS="6 7 8" src/games/breakthrough/bt_all.sbatch   # some boards
 #
-# Then, on nyc, put them live:
-#   scripts/solve.sh publish breakthrough
+# Each board goes live on nyc by itself; check with:
+#   scripts/solve.sh status breakthrough
 #
 #SBATCH --job-name=bt_all
 #SBATCH --account=fc_gamecrafters
