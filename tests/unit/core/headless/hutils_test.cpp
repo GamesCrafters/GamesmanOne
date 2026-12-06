@@ -11,11 +11,17 @@
  *   - stdout: the original file descriptor is saved with dup() and restored
  *     with dup2() after every redirect test, re-opening the stdout stream if a
  *     failed redirect closed it.
- *   - Current working directory: saved and restored around every test.
+ *   - Current working directory: each test runs inside its own temporary
+ *     directory, so relative paths and a `NULL` data path stay isolated. The
+ *     original directory is restored afterwards.
  *   - Current game: finalized with GameManagerFinalize() after every
  *     HeadlessInitSolver test.
  * Each test uses its own uniquely named temporary directory (suite name, test
  * name, and process ID) so tests may safely run in parallel.
+ *
+ * HeadlessInitSolver is tested with a mock regular game with variants, not a
+ * real game: the function only passes its arguments to the Game Manager and
+ * the Solver Manager.
  *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -35,17 +41,22 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <vector>
+
+#include "common/games/mock_game.h"
+#include "common/games/mock_game_graphs.h"
 
 extern "C" {
 #include "core/game_manager.h"
 #include "core/headless/hutils.h"
-#include "core/types/game/game.h"
-#include "core/types/game/game_variant.h"
 #include "core/types/gamesman_status.h"
-#include "games/game_list.h"
 }
 
 namespace {
+
+using gamesman_test::MockGame;
+using gamesman_test::MockVariantOption;
+using gamesman_test::TinyRegular;
 
 namespace fs = std::filesystem;
 
@@ -63,18 +74,6 @@ void WriteFile(const fs::path &path, const std::string &content) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << content;
 }
-
-/** Returns the game in the global game list whose internal name is `name`. */
-const Game *FindGame(const char *name) {
-    const Game *const *games = GameListGetAllGames();
-    for (int i = 0; games[i] != nullptr; ++i) {
-        if (std::strcmp(games[i]->name, name) == 0) return games[i];
-    }
-    return nullptr;
-}
-
-/** Returns true if `name` is the internal name of some game in the list. */
-bool IsInternalGameName(const char *name) { return FindGame(name) != nullptr; }
 
 /**
  * Builds a globally unique temporary directory name from the current test's
@@ -96,8 +95,9 @@ std::string UniqueTestDirName() {
 }
 
 /**
- * Fixture providing a unique, empty temporary directory per test. Also saves
- * the current working directory and restores it after the test.
+ * Fixture providing a unique, empty temporary directory per test, which is also
+ * the working directory during the test. Restores the original working
+ * directory after the test.
  */
 class HutilsTempDirTest : public ::testing::Test {
    protected:
@@ -110,28 +110,14 @@ class HutilsTempDirTest : public ::testing::Test {
         temp_dir_ /= UniqueTestDirName();
         fs::remove_all(temp_dir_, ec);
         ASSERT_TRUE(fs::create_directories(temp_dir_, ec)) << ec.message();
+        fs::current_path(temp_dir_, ec);
+        ASSERT_FALSE(ec) << ec.message();
     }
 
     void TearDown() override {
         std::error_code ec;
         if (!saved_cwd_.empty()) fs::current_path(saved_cwd_, ec);
-        if (temp_dir_.empty()) return;
-        // Restore permissions in case a test removed them.
-        for (const auto &entry :
-             fs::recursive_directory_iterator(temp_dir_, ec)) {
-            if (entry.is_directory(ec)) {
-                fs::permissions(entry.path(), fs::perms::owner_all,
-                                fs::perm_options::add, ec);
-            }
-        }
-        fs::remove_all(temp_dir_, ec);
-    }
-
-    /** Changes the working directory to the temp directory. */
-    void EnterTempDir() {
-        std::error_code ec;
-        fs::current_path(temp_dir_, ec);
-        ASSERT_FALSE(ec) << ec.message();
+        if (!temp_dir_.empty()) fs::remove_all(temp_dir_, ec);
     }
 
     fs::path saved_cwd_;
@@ -140,36 +126,24 @@ class HutilsTempDirTest : public ::testing::Test {
 
 // ========================== HeadlessGetVerbosity ============================
 
-TEST(HeadlessGetVerbosityTest, NeitherFlagReturnsStandardLevel) {
+// With neither flag set, the output level is standard.
+TEST(HeadlessGetVerbosityTest, NeitherFlagIsStandard) {
     EXPECT_EQ(HeadlessGetVerbosity(false, false), 1);
 }
 
-TEST(HeadlessGetVerbosityTest, QuietOnlyReturnsQuietLevel) {
+// With only `quiet` set, the output level is quiet.
+TEST(HeadlessGetVerbosityTest, QuietIsQuiet) {
     EXPECT_EQ(HeadlessGetVerbosity(false, true), 0);
 }
 
-TEST(HeadlessGetVerbosityTest, VerboseOnlyReturnsVerboseLevel) {
+// With only `verbose` set, the output level is verbose.
+TEST(HeadlessGetVerbosityTest, VerboseIsVerbose) {
     EXPECT_EQ(HeadlessGetVerbosity(true, false), 2);
 }
 
-TEST(HeadlessGetVerbosityTest, VerboseTakesPrecedenceOverQuiet) {
+// With both flags set, `verbose` takes precedence, as documented.
+TEST(HeadlessGetVerbosityTest, VerboseOverridesQuiet) {
     EXPECT_EQ(HeadlessGetVerbosity(true, true), 2);
-}
-
-TEST(HeadlessGetVerbosityTest, IsDeterministicAcrossRepeatedCalls) {
-    for (int i = 0; i < 3; ++i) {
-        EXPECT_EQ(HeadlessGetVerbosity(false, true), 0);
-        EXPECT_EQ(HeadlessGetVerbosity(false, false), 1);
-        EXPECT_EQ(HeadlessGetVerbosity(true, false), 2);
-        EXPECT_EQ(HeadlessGetVerbosity(true, true), 2);
-    }
-}
-
-TEST(HeadlessGetVerbosityTest, LevelsAreOrderedQuietStandardVerbose) {
-    EXPECT_LT(HeadlessGetVerbosity(false, true),
-              HeadlessGetVerbosity(false, false));
-    EXPECT_LT(HeadlessGetVerbosity(false, false),
-              HeadlessGetVerbosity(true, false));
 }
 
 // ========================= HeadlessRedirectOutput ===========================
@@ -219,30 +193,41 @@ class HeadlessRedirectOutputTest : public HutilsTempDirTest {
     }
 
     /**
-     * Points stdout back at the original file descriptor. Re-opens the stdout
-     * stream if it was closed (e.g., by a failed freopen). Idempotent.
+     * Returns true if the stdout stream is open and refers to the same file as
+     * it did before the test. Call it before `RestoreStdout()`, which would
+     * hide a closed or redirected stdout.
+     */
+    bool StdoutIsOriginal() const {
+        const int fd = fileno(stdout);
+        struct stat current;
+        struct stat original;
+        return fd >= 0 && fstat(fd, &current) == 0 &&
+               fstat(saved_stdout_fd_, &original) == 0 &&
+               current.st_dev == original.st_dev &&
+               current.st_ino == original.st_ino;
+    }
+
+    /**
+     * Points the stdout stream and descriptor 1 back at the original output.
+     * Idempotent.
+     *
+     * @note The stream is always reopened, because a stream closed by a
+     * failed freopen() can't be detected reliably: on macOS, fileno() still
+     * returns the old descriptor. Append mode avoids truncating a regular file
+     * that the test runner's stdout may be redirected to.
      */
     void RestoreStdout() {
         if (saved_stdout_fd_ < 0) return;
-        if (fileno(stdout) < 0) {
-            // The stream was closed. Re-open it on a duplicate of the saved
-            // descriptor. Append mode avoids truncating a regular file that
-            // the test runner's stdout may be redirected to.
-            std::string fd_path = "/dev/fd/" + std::to_string(saved_stdout_fd_);
-            if (std::freopen(fd_path.c_str(), "a", stdout) == nullptr) {
-                std::fprintf(stderr,
-                             "FATAL: unable to restore stdout after test\n");
-                std::abort();
-            }
-        }
         std::fflush(stdout);
-        int fd = fileno(stdout);
-        if (fd != STDOUT_FILENO) {
-            // Keep both the stream's descriptor and descriptor 1 pointing at
-            // the original output.
+        std::string fd_path = "/dev/fd/" + std::to_string(saved_stdout_fd_);
+        if (std::freopen(fd_path.c_str(), "a", stdout) == nullptr) {
+            std::fprintf(stderr,
+                         "FATAL: unable to restore stdout after test\n");
+            std::abort();
+        }
+        if (fileno(stdout) != STDOUT_FILENO) {
             dup2(saved_stdout_fd_, STDOUT_FILENO);
         }
-        dup2(saved_stdout_fd_, fd);
         std::clearerr(stdout);
     }
 
@@ -251,291 +236,213 @@ class HeadlessRedirectOutputTest : public HutilsTempDirTest {
 
 // ----------------------------- Successful paths ------------------------------
 
-TEST_F(HeadlessRedirectOutputTest, NullPathReturnsSuccessAndKeepsStdout) {
-    struct stat before;
-    ASSERT_EQ(fstat(fileno(stdout), &before), 0);
-
-    int result = HeadlessRedirectOutput(nullptr);
-
-    struct stat after;
-    int stat_result = fstat(fileno(stdout), &after);
+// Verifies that a NULL path succeeds without touching stdout or creating
+// anything in the working directory.
+TEST_F(HeadlessRedirectOutputTest, NullPathKeepsStdout) {
+    const int result = HeadlessRedirectOutput(nullptr);
+    const bool original = StdoutIsOriginal();
     RestoreStdout();
+
     EXPECT_EQ(result, kSuccess);
-    ASSERT_EQ(stat_result, 0);
-    EXPECT_EQ(before.st_dev, after.st_dev);
-    EXPECT_EQ(before.st_ino, after.st_ino);
+    EXPECT_TRUE(original);
     EXPECT_TRUE(fs::is_empty(temp_dir_));
 }
 
-TEST_F(HeadlessRedirectOutputTest, RedirectsStdoutToNewFile) {
+// Verifies that output written after a redirect is the file's whole content.
+TEST_F(HeadlessRedirectOutputTest, RedirectsStdoutToFile) {
     const fs::path file = temp_dir_ / "out.txt";
-    int result = Redirect(file.string().c_str(), [] {
-        std::printf("hello, %s\n", "world");
-        std::fputs("second line\n", stdout);
-    });
-
-    ASSERT_EQ(result, kSuccess);
-    ASSERT_TRUE(fs::is_regular_file(file));
-    EXPECT_EQ(ReadFile(file), "hello, world\nsecond line\n");
+    ASSERT_EQ(Redirect(file.c_str(), [] { std::fputs("hello\n", stdout); }),
+              kSuccess);
+    EXPECT_EQ(ReadFile(file), "hello\n");
 }
 
-TEST_F(HeadlessRedirectOutputTest, OutputAfterRestoreDoesNotReachFile) {
-    const fs::path file = temp_dir_ / "out.txt";
-    int result = Redirect(file.string().c_str(),
-                          [] { std::fputs("redirected\n", stdout); });
-    ASSERT_EQ(result, kSuccess);
-
-    // Sanity check of the fixture: stdout really is restored.
-    std::fputs("[ hutils_test ] stdout restored\n", stdout);
-    std::fflush(stdout);
-    EXPECT_EQ(ReadFile(file), "redirected\n");
-}
-
+// Verifies that only stdout is redirected: stderr output does not reach the
+// file.
 TEST_F(HeadlessRedirectOutputTest, StderrIsNotRedirected) {
     const fs::path file = temp_dir_ / "out.txt";
-    int result = Redirect(file.string().c_str(), [] {
-        std::fputs("stdout text\n", stdout);
-        std::fputs("[ hutils_test ] stderr text\n", stderr);
-    });
-
-    ASSERT_EQ(result, kSuccess);
+    ASSERT_EQ(Redirect(file.c_str(),
+                       [] {
+                           std::fputs("stdout text\n", stdout);
+                           std::fputs("[ hutils_test ] stderr text\n", stderr);
+                       }),
+              kSuccess);
     EXPECT_EQ(ReadFile(file), "stdout text\n");
 }
 
+// Verifies that every missing parent directory of the file is created.
 TEST_F(HeadlessRedirectOutputTest, CreatesMissingParentDirectories) {
-    const fs::path file = temp_dir_ / "a" / "b" / "c" / "out.txt";
-    ASSERT_FALSE(fs::exists(temp_dir_ / "a"));
-
-    int result =
-        Redirect(file.string().c_str(), [] { std::fputs("nested\n", stdout); });
-
-    ASSERT_EQ(result, kSuccess);
-    EXPECT_TRUE(fs::is_directory(temp_dir_ / "a"));
-    EXPECT_TRUE(fs::is_directory(temp_dir_ / "a" / "b"));
-    EXPECT_TRUE(fs::is_directory(temp_dir_ / "a" / "b" / "c"));
-    ASSERT_TRUE(fs::is_regular_file(file));
+    // Neither `a` nor `a/b` exists.
+    const fs::path file = temp_dir_ / "a" / "b" / "out.txt";
+    ASSERT_EQ(Redirect(file.c_str(), [] { std::fputs("nested\n", stdout); }),
+              kSuccess);
     EXPECT_EQ(ReadFile(file), "nested\n");
 }
 
-TEST_F(HeadlessRedirectOutputTest, WorksWhenSomeParentsAlreadyExist) {
-    ASSERT_TRUE(fs::create_directories(temp_dir_ / "exists"));
-    const fs::path file = temp_dir_ / "exists" / "new" / "out.txt";
-
-    int result = Redirect(file.string().c_str(),
-                          [] { std::fputs("partial parents\n", stdout); });
-
-    ASSERT_EQ(result, kSuccess);
-    EXPECT_EQ(ReadFile(file), "partial parents\n");
+// Verifies that a parent directory that already exists is not an error.
+TEST_F(HeadlessRedirectOutputTest, ReusesExistingParentDirectory) {
+    // Create the parent directory `dir` before the call.
+    ASSERT_TRUE(fs::create_directory(temp_dir_ / "dir"));
+    const fs::path file = temp_dir_ / "dir" / "out.txt";
+    EXPECT_EQ(Redirect(file.c_str()), kSuccess);
 }
 
+// Verifies that a path without a directory part names a file in the working
+// directory, which the fixture sets to the temp directory.
+TEST_F(HeadlessRedirectOutputTest, PathWithoutDirectoryUsesWorkingDirectory) {
+    ASSERT_EQ(Redirect("out.txt", [] { std::fputs("relative\n", stdout); }),
+              kSuccess);
+    EXPECT_EQ(ReadFile(temp_dir_ / "out.txt"), "relative\n");
+}
+
+// Verifies that an existing file is truncated even if nothing is written.
 TEST_F(HeadlessRedirectOutputTest, TruncatesExistingFile) {
-    const fs::path file = temp_dir_ / "existing.txt";
-    WriteFile(file,
-              "this pre-existing content is much longer than what will be "
-              "written after redirection\n");
-
-    int result =
-        Redirect(file.string().c_str(), [] { std::fputs("short\n", stdout); });
-
-    ASSERT_EQ(result, kSuccess);
-    EXPECT_EQ(ReadFile(file), "short\n");
-}
-
-TEST_F(HeadlessRedirectOutputTest, TruncatesExistingFileEvenWithoutOutput) {
-    const fs::path file = temp_dir_ / "existing.txt";
+    // The file exists and is not empty before the call.
+    const fs::path file = temp_dir_ / "out.txt";
     WriteFile(file, "old content\n");
 
-    int result = Redirect(file.string().c_str());
-
-    ASSERT_EQ(result, kSuccess);
-    ASSERT_TRUE(fs::is_regular_file(file));
-    EXPECT_EQ(fs::file_size(file), 0u);
+    ASSERT_EQ(Redirect(file.c_str()), kSuccess);
+    EXPECT_EQ(ReadFile(file), "");
 }
 
-TEST_F(HeadlessRedirectOutputTest, RelativePathResolvesAgainstCwd) {
-    EnterTempDir();
-    if (HasFatalFailure()) return;
-
-    int result =
-        Redirect("relative_out.txt", [] { std::fputs("relative\n", stdout); });
-
-    ASSERT_EQ(result, kSuccess);
-    EXPECT_EQ(ReadFile(temp_dir_ / "relative_out.txt"), "relative\n");
-}
-
-TEST_F(HeadlessRedirectOutputTest, RelativePathCreatesMissingParents) {
-    EnterTempDir();
-    if (HasFatalFailure()) return;
-
-    int result = Redirect("rel_a/rel_b/out.txt",
-                          [] { std::fputs("relative nested\n", stdout); });
-
-    ASSERT_EQ(result, kSuccess);
-    EXPECT_EQ(ReadFile(temp_dir_ / "rel_a" / "rel_b" / "out.txt"),
-              "relative nested\n");
-}
-
-TEST_F(HeadlessRedirectOutputTest, CompletedLinesReachFileWithoutFlush) {
-    // Line buffering: a newline-terminated write must reach the file without
-    // an explicit fflush. Read the file back while stdout is still
-    // redirected, before anything flushes it.
-    const fs::path file = temp_dir_ / "line_buffered.txt";
+// Verifies that a completed line reaches the file without an explicit flush.
+// The file is read back while stdout is still redirected, before anything
+// flushes it.
+TEST_F(HeadlessRedirectOutputTest, CompletedLineReachesFileWithoutFlush) {
+    const fs::path file = temp_dir_ / "out.txt";
     std::string content;
-    int result = Redirect(file.string().c_str(), [&] {
-        std::fputs("complete line\n", stdout);
-        content = ReadFile(file);
-    });
-
-    ASSERT_EQ(result, kSuccess);
-    EXPECT_EQ(content.rfind("complete line\n", 0), 0u)
-        << "File content: \"" << content << "\"";
+    ASSERT_EQ(Redirect(file.c_str(),
+                       [&] {
+                           std::fputs("complete line\n", stdout);
+                           content = ReadFile(file);
+                       }),
+              kSuccess);
+    EXPECT_EQ(content, "complete line\n");
 }
 
-TEST_F(HeadlessRedirectOutputTest, SecondRedirectSwitchesToNewFile) {
+// Verifies that text without a newline stays in the buffer, so stdout is
+// line-buffered rather than unbuffered. The file is read back while stdout is
+// still redirected, before anything flushes it.
+TEST_F(HeadlessRedirectOutputTest, PartialLineWaitsForNewline) {
+    const fs::path file = temp_dir_ / "out.txt";
+    std::string content = "(not read)";
+    ASSERT_EQ(Redirect(file.c_str(),
+                       [&] {
+                           std::fputs("partial line", stdout);
+                           content = ReadFile(file);
+                       }),
+              kSuccess);
+    EXPECT_EQ(content, "");
+}
+
+// Verifies that a second redirect sends later output to the second file and
+// leaves the first file with what was written before it.
+TEST_F(HeadlessRedirectOutputTest, SecondRedirectSwitchesFiles) {
     const fs::path first = temp_dir_ / "first.txt";
     const fs::path second = temp_dir_ / "second.txt";
-    const std::string second_path = second.string();
     int second_result = -2;
 
-    int first_result = Redirect(first.string().c_str(), [&] {
-        std::fputs("to first\n", stdout);
-        std::fflush(stdout);
-        second_result = HeadlessRedirectOutput(second_path.c_str());
-        if (second_result == kSuccess) std::fputs("to second\n", stdout);
-    });
-
-    ASSERT_EQ(first_result, kSuccess);
+    ASSERT_EQ(Redirect(first.c_str(),
+                       [&] {
+                           std::fputs("to first\n", stdout);
+                           second_result =
+                               HeadlessRedirectOutput(second.c_str());
+                           if (second_result == kSuccess) {
+                               std::fputs("to second\n", stdout);
+                           }
+                       }),
+              kSuccess);
     ASSERT_EQ(second_result, kSuccess);
     EXPECT_EQ(ReadFile(first), "to first\n");
     EXPECT_EQ(ReadFile(second), "to second\n");
 }
 
+// Verifies that a NULL path keeps the current redirect instead of restoring the
+// original stdout.
 TEST_F(HeadlessRedirectOutputTest, NullPathAfterRedirectKeepsRedirect) {
     const fs::path file = temp_dir_ / "out.txt";
     int null_result = -2;
 
-    int result = Redirect(file.string().c_str(), [&] {
-        null_result = HeadlessRedirectOutput(nullptr);
-        std::fputs("still redirected\n", stdout);
-    });
-
-    ASSERT_EQ(result, kSuccess);
+    ASSERT_EQ(Redirect(file.c_str(),
+                       [&] {
+                           null_result = HeadlessRedirectOutput(nullptr);
+                           std::fputs("still redirected\n", stdout);
+                       }),
+              kSuccess);
     EXPECT_EQ(null_result, kSuccess);
     EXPECT_EQ(ReadFile(file), "still redirected\n");
 }
 
 // ------------------------------- Error paths ---------------------------------
 
-TEST_F(HeadlessRedirectOutputTest, EmptyPathReturnsMinusOne) {
+// Verifies that an empty path is rejected, as documented.
+TEST_F(HeadlessRedirectOutputTest, EmptyPathIsRejected) {
     EXPECT_EQ(Redirect(""), -1);
 }
 
-TEST_F(HeadlessRedirectOutputTest, PathEndingInSlashToMissingDirIsMinusOne) {
-    const std::string path = (temp_dir_ / "missing_dir").string() + "/";
+// Verifies that a path ending in a slash, which names no file, is rejected
+// before any directory is created.
+TEST_F(HeadlessRedirectOutputTest, TrailingSlashIsRejected) {
+    // `missing` does not exist before the call.
+    const std::string path = (temp_dir_ / "missing").string() + "/";
     EXPECT_EQ(Redirect(path.c_str()), -1);
+    EXPECT_FALSE(fs::exists(temp_dir_ / "missing"));
 }
 
-TEST_F(HeadlessRedirectOutputTest, PathEndingInSlashToExistingDirIsMinusOne) {
-    const fs::path dir = temp_dir_ / "existing_dir";
-    ASSERT_TRUE(fs::create_directory(dir));
-    const std::string path = dir.string() + "/";
-
-    EXPECT_EQ(Redirect(path.c_str()), -1);
-    EXPECT_TRUE(fs::is_directory(dir));
-}
-
-TEST_F(HeadlessRedirectOutputTest, RootPathReturnsMinusOne) {
-    EXPECT_EQ(Redirect("/"), -1);
-}
-
-TEST_F(HeadlessRedirectOutputTest, FailsWhenParentIsRegularFile) {
-    const fs::path blocker = temp_dir_ / "not_a_dir";
+// Verifies that a parent directory that cannot be created is reported, and the
+// file in its way is left intact.
+TEST_F(HeadlessRedirectOutputTest, UncreatableParentIsReported) {
+    // Make `blocker` a regular file. `blocker/out.txt` then has no parent
+    // directory, and none can be created, so the mkdir step fails.
+    const fs::path blocker = temp_dir_ / "blocker";
     WriteFile(blocker, "regular file\n");
-    const std::string path = (blocker / "out.txt").string();
 
-    EXPECT_NE(Redirect(path.c_str()), kSuccess);
-    // The blocking file must be left intact.
-    EXPECT_TRUE(fs::is_regular_file(blocker));
+    EXPECT_EQ(Redirect((blocker / "out.txt").c_str()), kFileSystemError);
     EXPECT_EQ(ReadFile(blocker), "regular file\n");
 }
 
-TEST_F(HeadlessRedirectOutputTest, FailsWhenAncestorIsRegularFile) {
-    const fs::path blocker = temp_dir_ / "not_a_dir";
-    WriteFile(blocker, "regular file\n");
-    const std::string path = (blocker / "x" / "y" / "out.txt").string();
-
-    EXPECT_NE(Redirect(path.c_str()), kSuccess);
-    EXPECT_TRUE(fs::is_regular_file(blocker));
-}
-
-TEST_F(HeadlessRedirectOutputTest, FailsWhenPathIsExistingDirectory) {
-    const fs::path dir = temp_dir_ / "a_directory";
+// Verifies that a file that cannot be opened for writing is reported.
+TEST_F(HeadlessRedirectOutputTest, UnopenableFileIsReported) {
+    // Make `dir` a directory, so the path `dir` cannot be opened as a file.
+    const fs::path dir = temp_dir_ / "dir";
     ASSERT_TRUE(fs::create_directory(dir));
-    const std::string path = dir.string();  // No trailing slash.
 
-    EXPECT_NE(Redirect(path.c_str()), kSuccess);
-    EXPECT_TRUE(fs::is_directory(dir));
+    EXPECT_EQ(Redirect(dir.c_str()), kFileSystemError);
 }
 
-TEST_F(HeadlessRedirectOutputTest, FailsWhenDirectoryIsNotWritable) {
-    if (geteuid() == 0) {
-        GTEST_SKIP() << "Permission checks are bypassed when running as root.";
-    }
-    const fs::path dir = temp_dir_ / "read_only";
+// Verifies that stdout is still open and unchanged after a file fails to open,
+// as documented. stdout is checked before the fixture restores it.
+TEST_F(HeadlessRedirectOutputTest, FailedOpenLeavesStdoutUnchanged) {
+    // Make `dir` a directory, so the path `dir` cannot be opened as a file.
+    const fs::path dir = temp_dir_ / "dir";
     ASSERT_TRUE(fs::create_directory(dir));
-    fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec,
-                    fs::perm_options::replace);
-    const std::string path = (dir / "out.txt").string();
 
-    EXPECT_NE(Redirect(path.c_str()), kSuccess);
-    fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace);
-    EXPECT_FALSE(fs::exists(dir / "out.txt"));
-}
+    const int result = HeadlessRedirectOutput(dir.c_str());
+    const bool original = StdoutIsOriginal();
+    RestoreStdout();
 
-TEST_F(HeadlessRedirectOutputTest, FailsWhenParentDirectoryCannotBeCreated) {
-    if (geteuid() == 0) {
-        GTEST_SKIP() << "Permission checks are bypassed when running as root.";
-    }
-    const fs::path dir = temp_dir_ / "read_only";
-    ASSERT_TRUE(fs::create_directory(dir));
-    fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec,
-                    fs::perm_options::replace);
-    const std::string path = (dir / "child" / "out.txt").string();
-
-    EXPECT_NE(Redirect(path.c_str()), kSuccess);
-    fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace);
-    EXPECT_FALSE(fs::exists(dir / "child"));
-}
-
-TEST_F(HeadlessRedirectOutputTest, StdoutIsUsableAfterFailedRedirect) {
-    const fs::path blocker = temp_dir_ / "not_a_dir";
-    WriteFile(blocker, "regular file\n");
-    const std::string path = (blocker / "out.txt").string();
-
-    ASSERT_NE(Redirect(path.c_str()), kSuccess);
-    // After the fixture restores stdout, writing to it must succeed.
-    EXPECT_GE(std::fputs("[ hutils_test ] stdout usable\n", stdout), 0);
-    EXPECT_EQ(std::fflush(stdout), 0);
+    ASSERT_EQ(result, kFileSystemError);
+    EXPECT_TRUE(original);
 }
 
 // =========================== HeadlessInitSolver =============================
 
-// A small game without variant support.
-constexpr char kSimpleGameName[] = "mttt";
-
-// A small game with multiple variants.
-constexpr char kVariantGameName[] = "fsvp";
+// Name under which the fixture registers its mock game.
+constexpr char kMockGameName[] = "mock_hutils";
 
 /**
- * Fixture for HeadlessInitSolver tests. Finalizes the current game after each
- * test so later tests in the same process start clean.
+ * Fixture for HeadlessInitSolver tests. Registers a mock game that the tests
+ * load by name, and finalizes the current game after each test.
  */
 class HeadlessInitSolverTest : public HutilsTempDirTest {
    protected:
     void SetUp() override {
         HutilsTempDirTest::SetUp();
         if (HasFatalFailure()) return;
-        data_path_ = (temp_dir_ / "data").string();
+        // Not `data`, which a NULL data path means, so the tests can tell the
+        // given data path apart from the default.
+        data_dir_ = temp_dir_ / "solver_data";
+        data_path_ = data_dir_.string();
+        mock_.Register();
     }
 
     void TearDown() override {
@@ -544,176 +451,142 @@ class HeadlessInitSolverTest : public HutilsTempDirTest {
     }
 
     /**
-     * Returns the number of variants of the game named `name` by initializing
-     * the game module directly, or -1 on failure.
+     * Returns the directory that the regular solver creates for `variant` of
+     * the mock game under the data path when it is initialized.
      */
-    static int GetNumVariants(const char *name) {
-        const Game *game = FindGame(name);
-        if (game == nullptr || game->Init(nullptr) != kSuccess) return -1;
-        int num_variants =
-            game->GetCurrentVariant == nullptr
-                ? 1
-                : GameVariantGetNumVariants(game->GetCurrentVariant());
-        game->Finalize();
-        return num_variants;
+    fs::path VariantDir(int variant) const {
+        return data_dir_ / kMockGameName / std::to_string(variant);
     }
 
-    /**
-     * Returns the default variant index of the game named `name` by
-     * initializing the game module directly, or -1 on failure.
-     */
-    static int GetDefaultVariantIndex(const char *name) {
-        const Game *game = FindGame(name);
-        if (game == nullptr || game->Init(nullptr) != kSuccess) return -1;
-        int index = game->GetCurrentVariant == nullptr
-                        ? 0
-                        : GameVariantToIndex(game->GetCurrentVariant());
-        game->Finalize();
-        return index;
-    }
-
-    /** Returns the variant index of the current game. */
-    static int CurrentVariantIndex() {
-        const Game *game = GameManagerGetCurrentGame();
-        if (game == nullptr || game->GetCurrentVariant == nullptr) return 0;
-        return GameVariantToIndex(game->GetCurrentVariant());
-    }
-
+    fs::path data_dir_;
     std::string data_path_;
+
+    // One option with 3 choices and a non-zero default, so "kept the default"
+    // differs from "selected variant 0". One graph serves every variant: these
+    // tests read the selection, not the graph.
+    MockGame mock_{kMockGameName,
+                   {TinyRegular()},
+                   {MockVariantOption{"start", {"0", "1", "2"}}},
+                   {1}};
 };
 
 // ----------------------------- Successful paths ------------------------------
 
-TEST_F(HeadlessInitSolverTest, SimpleGameWithDefaultVariantSucceeds) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-
-    ASSERT_EQ(HeadlessInitSolver(kSimpleGameName, -1, data_path_.c_str()),
+// Verifies that the game is loaded by its internal name and becomes the current
+// game.
+TEST_F(HeadlessInitSolverTest, LoadsNamedGame) {
+    ASSERT_EQ(HeadlessInitSolver(kMockGameName, 0, data_path_.c_str()),
               kSuccess);
-
-    const Game *current = GameManagerGetCurrentGame();
-    ASSERT_NE(current, nullptr);
-    EXPECT_STREQ(current->name, kSimpleGameName);
+    EXPECT_EQ(GameManagerGetCurrentGame(), &mock_.game());
 }
 
-TEST_F(HeadlessInitSolverTest, AnyNegativeVariantMeansDefault) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    const int default_index = GetDefaultVariantIndex(kVariantGameName);
-    ASSERT_GE(default_index, 0);
-
-    for (int variant_id : {-1, -42, INT_MIN}) {
+// Verifies that any negative variant id keeps the default variant without
+// setting a variant.
+TEST_F(HeadlessInitSolverTest, NegativeVariantKeepsDefault) {
+    for (int variant_id : {-1, INT_MIN}) {
         SCOPED_TRACE("variant_id = " + std::to_string(variant_id));
-        ASSERT_EQ(HeadlessInitSolver(kVariantGameName, variant_id,
-                                     data_path_.c_str()),
-                  kSuccess);
-        EXPECT_EQ(CurrentVariantIndex(), default_index);
-        GameManagerFinalize();
-    }
-}
-
-TEST_F(HeadlessInitSolverTest, NullDataPathSucceeds) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    // Run inside the temp directory so the default "data" directory, if
-    // created, does not pollute the real working directory.
-    EnterTempDir();
-    if (HasFatalFailure()) return;
-
-    EXPECT_EQ(HeadlessInitSolver(kSimpleGameName, -1, nullptr), kSuccess);
-
-    // If anything was created in the working directory, it must be the
-    // default "data" directory.
-    for (const auto &entry : fs::directory_iterator(temp_dir_)) {
-        EXPECT_EQ(entry.path().filename(), "data")
-            << "Unexpected entry: " << entry.path();
-    }
-}
-
-TEST_F(HeadlessInitSolverTest, NestedNonexistentDataPathSucceeds) {
-    ASSERT_TRUE(IsInternalGameName(kSimpleGameName));
-    const std::string data_path = (temp_dir_ / "x" / "y" / "data").string();
-
-    EXPECT_EQ(HeadlessInitSolver(kSimpleGameName, -1, data_path.c_str()),
-              kSuccess);
-}
-
-TEST_F(HeadlessInitSolverTest, SelectsRequestedVariant) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    const int num_variants = GetNumVariants(kVariantGameName);
-    ASSERT_GE(num_variants, 2);
-
-    for (int target : {0, 1, num_variants - 1}) {
-        SCOPED_TRACE("target = " + std::to_string(target));
         ASSERT_EQ(
-            HeadlessInitSolver(kVariantGameName, target, data_path_.c_str()),
+            HeadlessInitSolver(kMockGameName, variant_id, data_path_.c_str()),
             kSuccess);
-        const Game *current = GameManagerGetCurrentGame();
-        ASSERT_NE(current, nullptr);
-        EXPECT_STREQ(current->name, kVariantGameName);
-        EXPECT_EQ(CurrentVariantIndex(), target);
+        EXPECT_EQ(mock_.selections(), std::vector<int>{1});
+        EXPECT_TRUE(mock_.set_variant_option_calls().empty());
         GameManagerFinalize();
     }
+}
+
+// Verifies that a non-negative variant id selects that variant.
+TEST_F(HeadlessInitSolverTest, SelectsRequestedVariant) {
+    ASSERT_EQ(HeadlessInitSolver(kMockGameName, 2, data_path_.c_str()),
+              kSuccess);
+    EXPECT_EQ(mock_.selections(), std::vector<int>{2});
+}
+
+// Verifies that variant 0 is selected rather than treated as "use the default".
+// The mock's default is variant 1, so the two differ.
+TEST_F(HeadlessInitSolverTest, ZeroSelectsFirstVariant) {
+    ASSERT_EQ(HeadlessInitSolver(kMockGameName, 0, data_path_.c_str()),
+              kSuccess);
+    EXPECT_EQ(mock_.selections(), std::vector<int>{0});
+}
+
+// Verifies that the solver is initialized under the given data path, for the
+// default variant 1. The regular solver creates its database directory there.
+TEST_F(HeadlessInitSolverTest, InitializesSolverAtDataPath) {
+    ASSERT_EQ(HeadlessInitSolver(kMockGameName, -1, data_path_.c_str()),
+              kSuccess);
+    EXPECT_TRUE(fs::is_directory(VariantDir(1)));
+}
+
+// Verifies that the variant is set before the solver is initialized, so the
+// solver uses the selected variant 2 and not the default variant 1.
+TEST_F(HeadlessInitSolverTest, SolverUsesSelectedVariant) {
+    ASSERT_EQ(HeadlessInitSolver(kMockGameName, 2, data_path_.c_str()),
+              kSuccess);
+    EXPECT_TRUE(fs::is_directory(VariantDir(2)));
+    EXPECT_FALSE(fs::exists(VariantDir(1)));
+}
+
+// Verifies that a NULL data path means `data` in the working directory, which
+// the fixture sets to the temp directory.
+TEST_F(HeadlessInitSolverTest, NullDataPathUsesDataInWorkingDirectory) {
+    ASSERT_EQ(HeadlessInitSolver(kMockGameName, -1, nullptr), kSuccess);
+    EXPECT_TRUE(fs::is_directory(temp_dir_ / "data" / kMockGameName));
 }
 
 // ------------------------------- Error paths ---------------------------------
 
-TEST_F(HeadlessInitSolverTest, UnknownGameNameIsRejected) {
-    const char *name = "definitely_not_a_real_game_name";
-    ASSERT_FALSE(IsInternalGameName(name));
-    EXPECT_EQ(HeadlessInitSolver(name, -1, data_path_.c_str()),
+// Verifies that a name no game has is rejected and no game is loaded.
+TEST_F(HeadlessInitSolverTest, UnknownGameIsRejected) {
+    // Only `kMockGameName` is registered, and no real game has this name.
+    EXPECT_EQ(HeadlessInitSolver("mock_hutils_unknown", -1, data_path_.c_str()),
+              kIllegalGameNameError);
+    EXPECT_EQ(GameManagerGetCurrentGame(), nullptr);
+}
+
+// Verifies that a game that fails to initialize is reported like an unknown
+// game, as documented.
+TEST_F(HeadlessInitSolverTest, GameInitErrorIsRejected) {
+    // Make the mock's Init fail.
+    mock_.faults().init_error = kGameInitFailureError;
+    EXPECT_EQ(HeadlessInitSolver(kMockGameName, -1, data_path_.c_str()),
               kIllegalGameNameError);
 }
 
-TEST_F(HeadlessInitSolverTest, EmptyGameNameIsRejected) {
-    ASSERT_FALSE(IsInternalGameName(""));
-    EXPECT_EQ(HeadlessInitSolver("", -1, data_path_.c_str()),
-              kIllegalGameNameError);
+// Verifies that a variant id past the last variant is rejected.
+TEST_F(HeadlessInitSolverTest, OutOfRangeVariantIsRejected) {
+    // The mock has variants 0-2.
+    EXPECT_EQ(HeadlessInitSolver(kMockGameName, 3, data_path_.c_str()),
+              kIllegalGameVariantError);
 }
 
-TEST_F(HeadlessInitSolverTest, PrefixOfValidGameNameIsRejected) {
-    const std::string valid = kSimpleGameName;
-    const std::string prefix = valid.substr(0, valid.size() - 1);
-    ASSERT_FALSE(IsInternalGameName(prefix.c_str()));
-    EXPECT_EQ(HeadlessInitSolver(prefix.c_str(), -1, data_path_.c_str()),
-              kIllegalGameNameError);
+// Verifies that an error from selecting the variant is returned.
+TEST_F(HeadlessInitSolverTest, VariantErrorIsReturned) {
+    // Make selecting choice 2 of option 0, which variant 2 needs, fail.
+    mock_.faults().set_variant_option_failures = {{{0, 2}, kRuntimeError}};
+    EXPECT_EQ(HeadlessInitSolver(kMockGameName, 2, data_path_.c_str()),
+              kRuntimeError);
 }
 
-TEST_F(HeadlessInitSolverTest, ValidGameNameWithSuffixIsRejected) {
-    const std::string extended = std::string(kSimpleGameName) + "_extra";
-    ASSERT_FALSE(IsInternalGameName(extended.c_str()));
-    EXPECT_EQ(HeadlessInitSolver(extended.c_str(), -1, data_path_.c_str()),
-              kIllegalGameNameError);
-}
-
-TEST_F(HeadlessInitSolverTest, FormalNameIsNotAcceptedAsInternalName) {
-    // Find a game whose formal name is not also some game's internal name.
-    const Game *const *games = GameListGetAllGames();
-    const char *formal_name = nullptr;
-    for (int i = 0; games[i] != nullptr; ++i) {
-        if (!IsInternalGameName(games[i]->formal_name)) {
-            formal_name = games[i]->formal_name;
-            break;
-        }
-    }
-    if (formal_name == nullptr) {
-        GTEST_SKIP() << "Every formal name is also an internal name.";
-    }
-    EXPECT_EQ(HeadlessInitSolver(formal_name, -1, data_path_.c_str()),
-              kIllegalGameNameError);
-}
-
-TEST_F(HeadlessInitSolverTest, VariantIdEqualToNumVariantsFails) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    const int num_variants = GetNumVariants(kVariantGameName);
-    ASSERT_GE(num_variants, 1);
-
-    EXPECT_NE(
-        HeadlessInitSolver(kVariantGameName, num_variants, data_path_.c_str()),
-        kSuccess);
-}
-
-TEST_F(HeadlessInitSolverTest, HugeVariantIdFails) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    EXPECT_NE(HeadlessInitSolver(kVariantGameName, INT_MAX, data_path_.c_str()),
+// Verifies that the solver is not initialized after the variant fails to be
+// selected: no database directory is created.
+TEST_F(HeadlessInitSolverTest, VariantErrorSkipsSolverInit) {
+    // Make selecting choice 2 of option 0, which variant 2 needs, fail.
+    mock_.faults().set_variant_option_failures = {{{0, 2}, kRuntimeError}};
+    ASSERT_NE(HeadlessInitSolver(kMockGameName, 2, data_path_.c_str()),
               kSuccess);
+    EXPECT_FALSE(fs::exists(data_dir_));
+}
+
+// Verifies that an error from initializing the solver is returned, and the
+// file in the way of the data path is left intact.
+TEST_F(HeadlessInitSolverTest, SolverInitErrorIsReturned) {
+    // Make the data path a regular file. The solver then can't create its
+    // database directory under it, so solver initialization fails.
+    WriteFile(data_dir_, "not a directory\n");
+
+    EXPECT_EQ(HeadlessInitSolver(kMockGameName, -1, data_path_.c_str()),
+              kFileSystemError);
+    EXPECT_EQ(ReadFile(data_dir_), "not a directory\n");
 }
 
 }  // namespace

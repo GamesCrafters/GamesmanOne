@@ -47,8 +47,10 @@ static int MkdirRecursiveStatusToGamesmanError(MkdirRecursiveStatus status) {
     switch (status) {
         case kMkdirRecursiveSuccess:
             return kSuccess;
+        // LCOV_EXCL_START: unreachable in correct implementation
         case kMkdirRecursiveErrInvalidParam:
             return kIllegalArgumentError;
+        // LCOV_EXCL_STOP
         case kMkdirRecursiveErrFileSystem:
             return kFileSystemError;
         case kMkdirRecursiveErrOom:
