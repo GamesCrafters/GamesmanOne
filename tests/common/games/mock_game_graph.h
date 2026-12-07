@@ -93,7 +93,10 @@ struct MockTier {
     /** Type of the tier, as reported by `TierSolverApi::GetTierType`. */
     TierType type = kTierTypeLoopy;
 
-    /** Name of the tier, as reported by `TierSolverApi::GetTierName`. */
+    /**
+     * Name of the tier, as reported by `TierSolverApi::GetTierName`. If empty,
+     * the tier is named by its decimal id, as the Tier Solver does by default.
+     */
     std::string name;
 };
 
@@ -134,7 +137,15 @@ const MockNode *FindNode(const MockGameGraph &graph,
  *     to the same child;
  *   - every move leads to a legal position;
  *   - every node has a non-empty formal and a non-empty AutoGUI position
- *     string, and no two nodes in the graph share either string.
+ *     string, and no two nodes in the graph share either string;
+ *   - no move stays inside a tier of type `kTierTypeImmediateTransition`, and
+ *     the moves inside a tier of type `kTierTypeLoopFree` form no cycle, as
+ *     `TierType` defines in src/core/types/base.h. A wrong type makes the
+ *     solver use an algorithm that gives wrong values;
+ *   - the tier graph defined implicitly by `ChildTiersOf` has no cycle;
+ *   - each tier's name, or its decimal id if `MockTier::name` is empty, is at
+ *     most `kDbFileNameLengthMax` characters and unique in the graph, since it
+ *     becomes a database file name.
  *
  * @param[in] graph Graph to check.
  *
@@ -159,6 +170,21 @@ std::vector<std::string> Validate(const MockGameGraph &graph);
  */
 std::vector<Position> ParentsOf(const MockGameGraph &graph, TierPosition child,
                                 Tier parent_tier);
+
+/**
+ * @brief Returns the tiers, other than `tier`, that some move from a position
+ * in `tier` leads to.
+ *
+ * @details A tier with moves inside itself is not its own child, as the Tier
+ * Solver expects.
+ *
+ * @param[in] graph Graph to search.
+ * @param[in] tier Parent tier.
+ *
+ * @return Unique child tiers in ascending order, or an empty vector if `graph`
+ * has no tier `tier`.
+ */
+std::vector<Tier> ChildTiersOf(const MockGameGraph &graph, Tier tier);
 
 }  // namespace gamesman_test
 

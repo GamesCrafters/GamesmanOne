@@ -12,6 +12,17 @@
  *            2 --1--> 5 <--0--> 6
  *   7 --0--> 3                           (7 is legal but unreachable)
  * @endcode
+ * Tests of tier games start from `TinyTier()`, whose tiers are 0 (immediate
+ * transition), 1 (loop-free) and 2 (loopy):
+ * @code
+ *   (0,0) --0--> (1,0)            (1,0) --0--> (1,1) (primitive lose)
+ *   (0,0) --1--> (2,2) (tie)      (1,0) --1--> (2,0)
+ *                                 (1,2) --0--> (1,1)
+ *   (2,0) --0--> (2,1) --0--> (2,0)
+ * @endcode
+ * Position 1 of tier 0 is illegal. Tiers 0, 1 and 2 are named "start",
+ * "middle" and "end".
+ *
  * Each test that changes the graph says what the change does to it.
  *
  * @copyright GamesCrafters research and development group
@@ -29,8 +40,13 @@
 
 #include "common/games/mock_game_graphs.h"
 
+extern "C" {
+#include "core/types/database/database.h"
+}
+
 namespace {
 
+using gamesman_test::ChildTiersOf;
 using gamesman_test::FindNode;
 using gamesman_test::kMockRegularTier;
 using gamesman_test::MockGameGraph;
@@ -38,11 +54,13 @@ using gamesman_test::MockNode;
 using gamesman_test::ParentsOf;
 using gamesman_test::RegularNode;
 using gamesman_test::TinyRegular;
+using gamesman_test::TinyTier;
 using gamesman_test::Validate;
 using ::testing::HasSubstr;
 using ::testing::UnorderedElementsAre;
 
 using Parents = std::vector<Position>;
+using Tiers = std::vector<Tier>;
 using Problems = std::vector<std::string>;
 
 // Expects `graph` to have exactly one problem, whose text contains `needle`. A
@@ -276,6 +294,83 @@ TEST(MockGameGraphTest, ValidateAcceptsMoveToAnotherTier) {
     EXPECT_EQ(Validate(graph), Problems{});
 }
 
+// Verifies that a move that stays inside a tier marked immediate transition is
+// reported: by definition, no move of such a tier stays in it.
+TEST(MockGameGraphTest, ValidateReportsMoveWithinImmediateTransitionTier) {
+    MockGameGraph graph = TinyTier();
+    // Give (0, 0) move 2 back to itself. Tier 0 then has a move that stays in
+    // the tier, although it is marked immediate transition.
+    graph.tiers[0].nodes[0].edges.push_back({2, {0, 0}});
+
+    ExpectSingleProblem(graph, "immediate transition");
+}
+
+// Verifies that a cycle inside a tier marked loop-free is reported.
+TEST(MockGameGraphTest, ValidateReportsCycleInLoopFreeTier) {
+    MockGameGraph graph = TinyTier();
+    // Make (1, 1) non-primitive with a move back to (1, 0), which moves to
+    // (1, 1). The two form a cycle in tier 1, which is marked loop-free.
+    MockNode &node = graph.tiers[1].nodes[1];
+    node.primitive = kUndecided;
+    node.edges.push_back({0, {1, 0}});
+
+    ExpectSingleProblem(graph, "loop-free");
+}
+
+// Verifies that a cycle in the tier graph is reported.
+TEST(MockGameGraphTest, ValidateReportsTierCycle) {
+    MockGameGraph graph = TinyTier();
+    // Make (2, 2) non-primitive with a move to (0, 0). Tier 2 is then a child
+    // of tier 0, and tier 0 a child of tier 2.
+    MockNode &node = graph.tiers[2].nodes[2];
+    node.primitive = kUndecided;
+    node.edges.push_back({0, {0, 0}});
+
+    ExpectSingleProblem(graph, "tier cycle");
+}
+
+// Verifies that two tiers with the same name are reported, since tier names
+// become database file names.
+TEST(MockGameGraphTest, ValidateReportsDuplicateTierName) {
+    MockGameGraph graph = TinyTier();
+    // Rename tier 2 to "middle", the name of tier 1.
+    graph.tiers[2].name = "middle";
+
+    ExpectSingleProblem(graph, "duplicate tier name");
+}
+
+// Verifies that a tier without a name is named by its decimal id, so another
+// tier named after that id is a duplicate.
+TEST(MockGameGraphTest, ValidateReportsTierNameMatchingUnnamedTier) {
+    MockGameGraph graph = TinyTier();
+    // Clear the name of tier 1, which is then named "1", and rename tier 2 to
+    // "1".
+    graph.tiers[1].name.clear();
+    graph.tiers[2].name = "1";
+
+    ExpectSingleProblem(graph, "duplicate tier name");
+}
+
+// Verifies that a tier name longer than a database file name may be is
+// reported.
+TEST(MockGameGraphTest, ValidateReportsTierNameTooLong) {
+    MockGameGraph graph = TinyTier();
+    // Give tier 1 a name one character longer than `kDbFileNameLengthMax`.
+    graph.tiers[1].name = std::string(kDbFileNameLengthMax + 1, 'x');
+
+    ExpectSingleProblem(graph, "tier name longer");
+}
+
+// Verifies that a tier name of exactly `kDbFileNameLengthMax` characters is
+// accepted.
+TEST(MockGameGraphTest, ValidateAcceptsTierNameAtMaxLength) {
+    MockGameGraph graph = TinyTier();
+    // Give tier 1 a name of exactly `kDbFileNameLengthMax` characters.
+    graph.tiers[1].name = std::string(kDbFileNameLengthMax, 'x');
+
+    EXPECT_EQ(Validate(graph), Problems{});
+}
+
 // ================================ ParentsOf ==================================
 
 // Verifies that the parents of a position are the positions with a move to it,
@@ -349,6 +444,39 @@ TEST(MockGameGraphTest, ParentsOfSearchesOnlyParentTier) {
         MockNode{kUndecided, {{0, {kMockRegularTier, 3}}}, "q0", "2_0"};
 
     EXPECT_EQ(ParentsOf(graph, {kMockRegularTier, 3}, 1), (Parents{0}));
+}
+
+// ============================== ChildTiersOf =================================
+
+// Verifies that a tier's child tiers are the tiers its moves lead to, sorted.
+// Tier 0 has moves to tiers 1 and 2.
+TEST(MockGameGraphTest, ChildTiersOfListsOtherTiers) {
+    EXPECT_EQ(ChildTiersOf(TinyTier(), 0), (Tiers{1, 2}));
+}
+
+// Verifies that a tier is not its own child even if it has moves inside
+// itself. Tier 1 has moves to tier 1 and tier 2.
+TEST(MockGameGraphTest, ChildTiersOfExcludesOwnTier) {
+    EXPECT_EQ(ChildTiersOf(TinyTier(), 1), (Tiers{2}));
+}
+
+// Verifies that a child tier reached from several positions is listed once.
+TEST(MockGameGraphTest, ChildTiersOfListsEachTierOnce) {
+    MockGameGraph graph = TinyTier();
+    // Give (1, 2) move 1 to (2, 0). Both (1, 0) and (1, 2) then move to tier 2.
+    graph.tiers[1].nodes[2].edges.push_back({1, {2, 0}});
+
+    EXPECT_EQ(ChildTiersOf(graph, 1), (Tiers{2}));
+}
+
+// Verifies that a tier whose moves all stay inside it has no child tiers.
+TEST(MockGameGraphTest, ChildTiersOfLeafTierIsEmpty) {
+    EXPECT_EQ(ChildTiersOf(TinyTier(), 2), Tiers{});
+}
+
+// Verifies that a tier the graph doesn't have has no child tiers.
+TEST(MockGameGraphTest, ChildTiersOfMissingTierIsEmpty) {
+    EXPECT_EQ(ChildTiersOf(TinyTier(), 9), Tiers{});
 }
 
 }  // namespace

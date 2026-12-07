@@ -11,10 +11,16 @@
 
 #include "common/games/mock_game_graph.h"
 
+#include <functional>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
 #include <vector>
+
+extern "C" {
+#include "core/types/database/database.h"
+}
 
 namespace gamesman_test {
 
@@ -43,6 +49,101 @@ void CheckPositionString(const std::string &where, const char *kind,
     } else if (!seen->insert(str).second) {
         problems->push_back(where + " has duplicate " + kind + " position \"" +
                             str + "\"");
+    }
+}
+
+// Returns whether the moves that stay inside `tier` form a cycle. Moves to
+// positions without a node are ignored; `Validate` reports them separately.
+bool HasCycleInTier(const MockTier &tier, Tier tier_id) {
+    enum class State { kUnvisited, kOnPath, kDone };
+    std::map<Position, State> states;
+    std::function<bool(Position)> visit = [&](Position position) {
+        State &state = states[position];
+        if (state == State::kOnPath) return true;
+        if (state == State::kDone) return false;
+        state = State::kOnPath;
+        for (const auto &edge : tier.nodes.at(position).edges) {
+            const TierPosition &child = edge.second;
+            if (child.tier == tier_id && tier.nodes.count(child.position) &&
+                visit(child.position)) {
+                return true;
+            }
+        }
+        states[position] = State::kDone;
+        return false;
+    };
+    for (const auto &entry : tier.nodes) {
+        if (visit(entry.first)) return true;
+    }
+    return false;
+}
+
+// Records a problem for each move inside a tier marked immediate transition,
+// and for a tier marked loop-free that has a cycle inside it.
+void CheckTierType(Tier tier_id, const MockTier &tier,
+                   std::vector<std::string> *problems) {
+    if (tier.type == kTierTypeImmediateTransition) {
+        for (const auto &[position, node] : tier.nodes) {
+            for (const auto &[move, child] : node.edges) {
+                if (child.tier != tier_id) continue;
+                problems->push_back(Describe({tier_id, position}) + " move " +
+                                    std::to_string(move) + " stays in tier " +
+                                    std::to_string(tier_id) +
+                                    ", which is marked immediate transition");
+            }
+        }
+    } else if (tier.type == kTierTypeLoopFree &&
+               HasCycleInTier(tier, tier_id)) {
+        problems->push_back("tier " + std::to_string(tier_id) +
+                            " is marked loop-free but has a cycle");
+    }
+}
+
+// Records a problem if the tier graph of `graph` has a cycle. The Tier Solver
+// solves child tiers before their parents, which a cycle prevents.
+void CheckTierGraph(const MockGameGraph &graph,
+                    std::vector<std::string> *problems) {
+    enum class State { kUnvisited, kOnPath, kDone };
+    std::map<Tier, State> states;
+    std::function<bool(Tier)> visit = [&](Tier tier) {
+        State &state = states[tier];
+        if (state == State::kOnPath) {
+            problems->push_back("tier " + std::to_string(tier) +
+                                " is on a tier cycle");
+            return true;
+        }
+        if (state == State::kDone) return false;
+        state = State::kOnPath;
+        for (Tier child : ChildTiersOf(graph, tier)) {
+            if (visit(child)) return true;
+        }
+        states[tier] = State::kDone;
+        return false;
+    };
+    for (const auto &entry : graph.tiers) {
+        if (visit(entry.first)) return;
+    }
+}
+
+// Records a problem for each tier name that is too long for a database file
+// name or used by another tier. A tier without a name is named by its decimal
+// id, as the Tier Solver does by default.
+void CheckTierNames(const MockGameGraph &graph,
+                    std::vector<std::string> *problems) {
+    std::set<std::string> seen;
+    for (const auto &[tier_id, tier] : graph.tiers) {
+        const std::string name =
+            tier.name.empty() ? std::to_string(tier_id) : tier.name;
+        const std::string where = "tier " + std::to_string(tier_id);
+        if (name.size() > static_cast<size_t>(kDbFileNameLengthMax)) {
+            problems->push_back(where + " has a tier name longer than " +
+                                std::to_string(kDbFileNameLengthMax) +
+                                " characters");
+        }
+        if (!seen.insert(name).second) {
+            problems->push_back(where + " has duplicate tier name \"" + name +
+                                "\"");
+        }
     }
 }
 
@@ -104,9 +205,26 @@ std::vector<std::string> Validate(const MockGameGraph &graph) {
                 }
             }
         }
+        CheckTierType(tier_id, tier, &problems);
     }
+    CheckTierGraph(graph, &problems);
+    CheckTierNames(graph, &problems);
 
     return problems;
+}
+
+std::vector<Tier> ChildTiersOf(const MockGameGraph &graph, Tier tier) {
+    auto tier_it = graph.tiers.find(tier);
+    if (tier_it == graph.tiers.end()) return {};
+
+    // A set keeps the tiers sorted and unique.
+    std::set<Tier> children;
+    for (const auto &entry : tier_it->second.nodes) {
+        for (const auto &edge : entry.second.edges) {
+            if (edge.second.tier != tier) children.insert(edge.second.tier);
+        }
+    }
+    return std::vector<Tier>(children.begin(), children.end());
 }
 
 std::vector<Position> ParentsOf(const MockGameGraph &graph, TierPosition child,
