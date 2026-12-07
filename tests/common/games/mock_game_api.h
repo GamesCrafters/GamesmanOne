@@ -33,6 +33,7 @@
 extern "C" {
 #include "core/data_structures/cstring.h"
 #include "core/solvers/regular_solver/regular_solver.h"
+#include "core/solvers/tier_solver/tier_solver.h"
 #include "core/types/base.h"
 #include "core/types/move_array.h"
 #include "core/types/uwapi/uwapi_regular.h"
@@ -79,7 +80,150 @@ class MockGraphScope {
  */
 const MockGameGraph &ActiveGraph();
 
-// TODO: add Tier Solver API adapters in `mock_game_api::tier`.
+/**
+ * @brief Default Tier Solver API adapters that read the active graph.
+ *
+ * @details The tier graph of the game is the one defined by `ChildTiersOf`.
+ * Tiers, sizes, types and names come from `MockTier`, and positions and moves
+ * from `MockNode`. Contract violations, such as a tier the graph doesn't have
+ * or an illegal position, are reported as gtest failures.
+ */
+namespace mock_game_api::tier {
+
+/**
+ * @brief Returns the initial tier of the active graph.
+ *
+ * @return Tier of `MockGameGraph::initial`.
+ */
+Tier GetInitialTier(void);
+
+/**
+ * @brief Returns the initial position of the active graph.
+ *
+ * @return Position hash of `MockGameGraph::initial`.
+ */
+Position GetInitialPosition(void);
+
+/**
+ * @brief Writes the child tiers of `tier` to `child_tiers`.
+ *
+ * @param[in] tier A tier of the active graph.
+ * @param[out] child_tiers Buffer of at least `kTierSolverNumChildTiersMax`
+ * tiers.
+ *
+ * @return Number of child tiers written, as listed by `ChildTiersOf`.
+ */
+int GetChildTiers(Tier tier, Tier *child_tiers);
+
+/**
+ * @brief Returns the size of `tier`.
+ *
+ * @param[in] tier A tier of the active graph.
+ *
+ * @return `MockTier::size` of the tier.
+ */
+int64_t GetTierSize(Tier tier);
+
+/**
+ * @brief Returns the primitive value of `tier_position`.
+ *
+ * @param[in] tier_position Legal tier position.
+ *
+ * @return `MockNode::primitive` of the position.
+ */
+Value Primitive(TierPosition tier_position);
+
+/**
+ * @brief Writes the moves available at `tier_position` to `moves`.
+ *
+ * @param[in] tier_position Legal tier position.
+ * @param[out] moves Buffer of at least `kTierSolverNumMovesMax` moves.
+ *
+ * @return Number of moves written.
+ */
+int GenerateMoves(TierPosition tier_position, Move *moves);
+
+/**
+ * @brief Returns the child reached by making `move` at `tier_position`.
+ *
+ * @param[in] tier_position Legal, non-primitive tier position.
+ * @param[in] move A move available at `tier_position`.
+ *
+ * @return Child tier position, which may be in another tier.
+ */
+TierPosition DoMove(TierPosition tier_position, Move move);
+
+/**
+ * @brief Returns whether `tier_position` is a legal position.
+ *
+ * @details Reports a failure if the tier doesn't exist or the position is
+ * outside `[0, GetTierSize(tier_position.tier))`, which the Tier Solver API
+ * leaves undefined.
+ *
+ * @param[in] tier_position Position in `[0, GetTierSize(tier))` of a tier of
+ * the active graph.
+ *
+ * @return `true` if the position has a node, or `false` otherwise.
+ */
+bool IsLegalPosition(TierPosition tier_position);
+
+/**
+ * @brief Writes the positions in `parent_tier` with a move leading to `child`
+ * to `parents`.
+ *
+ * @param[in] child Legal tier position.
+ * @param[in] parent_tier A parent of `child.tier` in the tier graph, or
+ * `child.tier` itself, which is always valid even if no moves stay inside it.
+ * @param[out] parents Buffer of at least `kTierSolverNumParentPositionsMax`
+ * positions.
+ *
+ * @return Number of parents written.
+ */
+int GetCanonicalParentPositions(TierPosition child, Tier parent_tier,
+                                Position *parents);
+
+/**
+ * @brief Returns the type of `tier`.
+ *
+ * @param[in] tier A tier of the active graph.
+ *
+ * @return `MockTier::type` of the tier.
+ */
+TierType GetTierType(Tier tier);
+
+/**
+ * @brief Writes the name of `tier` to `name`.
+ *
+ * @details Reports a failure if the name is longer than `kDbFileNameLengthMax`
+ * characters, which the Tier Solver API forbids.
+ *
+ * @param[in] tier A tier of the active graph.
+ * @param[out] name Buffer of at least `kDbFileNameLengthMax + 1` characters.
+ *
+ * @return `kSuccess`, after writing `MockTier::name`, or the decimal id of the
+ * tier if the name is empty, as the Tier Solver does by default;
+ * `kBufferOverflowError` if the name is too long; or `kIllegalArgumentError`
+ * if the graph has no tier `tier`.
+ */
+int GetTierName(Tier tier, char *name);
+
+/**
+ * @brief Returns a `TierSolverApi` made of the adapters above.
+ *
+ * @details The optional `GetCanonicalChildPositions`,
+ * `GetNumberOfCanonicalChildPositions` and `TierPositionToString` are left
+ * `NULL`, so the Tier Solver uses its defaults or skips them.
+ *
+ * @return The API, which tests may copy and modify.
+ */
+TierSolverApi DefaultTierSolverApi(void);
+
+// TODO: add tier and position symmetry: `GetCanonicalTier`,
+// `GetPositionInSymmetricTier`, `GetCanonicalPosition` and
+// `GetNumberOfSymmetries`. Until then they are `NULL`, so the Tier Solver
+// treats every tier and position as canonical.
+
+}  // namespace mock_game_api::tier
 
 /**
  * @brief Default Regular Solver API adapters that read the active graph.
@@ -135,6 +279,9 @@ Position DoMove(Position position, Move move);
 /**
  * @brief Returns whether `position` is a legal position of
  * `kMockRegularTier`.
+ *
+ * @details Reports a failure if `position` is outside
+ * `[0, GetNumPositions())`, which the Regular Solver API leaves undefined.
  *
  * @param[in] position Position hash in `[0, GetNumPositions())`.
  *

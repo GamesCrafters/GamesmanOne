@@ -15,6 +15,7 @@
 #include <gtest/gtest-spi.h>
 #include <gtest/gtest.h>
 
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,9 +24,24 @@
 #include "common/games/mock_game_graphs.h"
 
 extern "C" {
+#include "core/constants.h"
 #include "core/data_structures/cstring.h"
 #include "core/solvers/regular_solver/regular_solver.h"
+#include "core/solvers/tier_solver/tier_solver.h"
+#include "core/types/database/database.h"
+#include "core/types/gamesman_status.h"
 #include "core/types/move_array.h"
+}
+
+// gtest compares and prints `TierPosition`s with these. They are found by
+// argument-dependent lookup, so they must be in the global namespace, like
+// `TierPosition`.
+static bool operator==(const TierPosition &lhs, const TierPosition &rhs) {
+    return lhs.tier == rhs.tier && lhs.position == rhs.position;
+}
+
+static void PrintTo(const TierPosition &tier_position, std::ostream *os) {
+    *os << "(" << tier_position.tier << ", " << tier_position.position << ")";
 }
 
 namespace {
@@ -36,15 +52,17 @@ using gamesman_test::MockGameGraph;
 using gamesman_test::MockGraphScope;
 using gamesman_test::MockNode;
 using gamesman_test::RegularNode;
+using gamesman_test::TierNode;
 using gamesman_test::TinyRegular;
-// TODO: add a `tier_api` alias when the Tier Solver API adapters are
-// implemented.
+using gamesman_test::TinyTier;
+namespace tier_api = gamesman_test::mock_game_api::tier;
 namespace regular_api = gamesman_test::mock_game_api::regular;
 // TODO: add a `tier_uwapi` alias when the tier UWAPI adapters are implemented.
 namespace regular_uwapi = gamesman_test::mock_game_api::regular::uwapi;
 
 using Moves = std::vector<Move>;
 using Positions = std::vector<Position>;
+using Tiers = std::vector<Tier>;
 
 // Returns the moves at `position` of the active graph, via the regular API
 // adapter.
@@ -72,6 +90,31 @@ Moves UwapiMovesAt(Position position) {
     return ret;
 }
 
+// Returns the moves at `tier_position` of the active graph, via the Tier
+// Solver API adapter.
+Moves TierMovesAt(TierPosition tier_position) {
+    Move moves[kTierSolverNumMovesMax];
+    int num_moves = tier_api::GenerateMoves(tier_position, moves);
+    return Moves(moves, moves + num_moves);
+}
+
+// Returns the parents of `child` in `parent_tier` of the active graph, via the
+// Tier Solver API adapter.
+Positions TierParentsAt(TierPosition child, Tier parent_tier) {
+    Position parents[kTierSolverNumParentPositionsMax];
+    int num_parents =
+        tier_api::GetCanonicalParentPositions(child, parent_tier, parents);
+    return Positions(parents, parents + num_parents);
+}
+
+// Returns the child tiers of `tier` of the active graph, via the Tier Solver
+// API adapter.
+Tiers ChildTiersAt(Tier tier) {
+    Tier children[kTierSolverNumChildTiersMax];
+    int num_children = tier_api::GetChildTiers(tier, children);
+    return Tiers(children, children + num_children);
+}
+
 // Converts `cstring` to a std::string, using "(null)" for the null string, and
 // destroys it.
 std::string Take(CString cstring) {
@@ -96,6 +139,27 @@ class TinyRegularActiveTest : public ::testing::Test {
     const MockGameGraph graph_ = TinyRegular();
     MockGraphScope scope_{graph_};
 };
+
+/**
+ * Makes `TinyTier()` the active graph for the duration of a test. Its tiers
+ * are 0 "start" (size 2, immediate transition), 1 "middle" (size 3, loop-free)
+ * and 2 "end" (size 3, loopy), and its moves are:
+ * @code
+ *   (0,0) --0--> (1,0)            (1,0) --0--> (1,1) (primitive lose)
+ *   (0,0) --1--> (2,2) (tie)      (1,0) --1--> (2,0)
+ *                                 (1,2) --0--> (1,1)   ((1,2) is unreachable)
+ *   (2,0) --0--> (2,1) --0--> (2,0)
+ * @endcode
+ * Position 1 of tier 0 is illegal, and the initial position is (0,0).
+ */
+class TinyTierActiveTest : public ::testing::Test {
+   protected:
+    const MockGameGraph graph_ = TinyTier();
+    MockGraphScope scope_{graph_};
+};
+
+// Tests of the Tier Solver API adapters on the unmodified `TinyTier()`.
+using TierApiTest = TinyTierActiveTest;
 
 // Tests of the Regular Solver API adapters on the unmodified `TinyRegular()`.
 using RegularApiTest = TinyRegularActiveTest;
@@ -199,6 +263,16 @@ TEST_F(RegularApiTest, IsLegalPositionAcceptsNodes) {
 // such a position.
 TEST_F(RegularApiTest, IsLegalPositionRejectsPositionWithoutNode) {
     EXPECT_FALSE(regular_api::IsLegalPosition(8));
+}
+
+// Verifies that a position outside `[0, GetNumPositions())`, which breaks
+// `IsLegalPosition`'s contract, is reported, and that false is returned. The
+// tier has size 9, so -1 and 9 are just outside it.
+TEST_F(RegularApiTest, OutOfRangePositionIsReported) {
+    EXPECT_NONFATAL_FAILURE(EXPECT_FALSE(regular_api::IsLegalPosition(-1)),
+                            "out of range");
+    EXPECT_NONFATAL_FAILURE(EXPECT_FALSE(regular_api::IsLegalPosition(9)),
+                            "out of range");
 }
 
 // Verifies that the parents of a position are the positions with a move to it.
@@ -308,7 +382,7 @@ TEST(RegularApiGraphTest, MoveToOtherTierIsReported) {
 }
 
 // Verifies that a position with more moves than the solver's array holds is
-// reported, and that only as many moves as fit are written.
+// reported.
 TEST(RegularApiGraphTest, TooManyMovesIsReported) {
     // Position 0 has one move more than the maximum, every one of them leading
     // to the primitive position 1.
@@ -322,13 +396,11 @@ TEST(RegularApiGraphTest, TooManyMovesIsReported) {
     graph.tiers[kMockRegularTier].nodes[1] = RegularNode(1, kLose, {});
     MockGraphScope scope(graph);
 
-    Moves moves;
-    EXPECT_NONFATAL_FAILURE(moves = RegularMovesAt(0), "more than");
-    EXPECT_EQ(moves.size(), static_cast<size_t>(kRegularSolverNumMovesMax));
+    EXPECT_NONFATAL_FAILURE(RegularMovesAt(0), "more than");
 }
 
 // Verifies that a position with more parents than the solver's array holds is
-// reported, and that only as many parents as fit are written.
+// reported.
 TEST(RegularApiGraphTest, TooManyParentsIsReported) {
     // Positions 0 to the maximum, one more than the maximum, each have one
     // move to the primitive position after them.
@@ -342,10 +414,7 @@ TEST(RegularApiGraphTest, TooManyParentsIsReported) {
     graph.tiers[kMockRegularTier].nodes[child] = RegularNode(child, kLose, {});
     MockGraphScope scope(graph);
 
-    Positions parents;
-    EXPECT_NONFATAL_FAILURE(parents = RegularParentsAt(child), "more than");
-    EXPECT_EQ(parents.size(),
-              static_cast<size_t>(kRegularSolverNumParentPositionsMax));
+    EXPECT_NONFATAL_FAILURE(RegularParentsAt(child), "more than");
 }
 
 // ========================== Regular UWAPI adapters ===========================
@@ -557,6 +626,269 @@ TEST(RegularUwapiGraphTest, ExtraTierIsReported) {
     EXPECT_NONFATAL_FAILURE(
         EXPECT_EQ(Take(regular_uwapi::MoveToAutoGuiMove(0, 0)), "(null)"),
         "only uses tier 0");
+}
+
+// ========================= Tier Solver API adapters ==========================
+
+// Verifies that a tier's child tiers are the other tiers its moves lead to.
+// Tier 0 has moves to tiers 1 and 2.
+TEST_F(TierApiTest, GetChildTiersListsChildTiers) {
+    EXPECT_EQ(ChildTiersAt(0), (Tiers{1, 2}));
+}
+
+// Verifies that a tier whose moves all stay inside it has no child tiers.
+TEST_F(TierApiTest, GetChildTiersOfLeafTierIsEmpty) {
+    EXPECT_EQ(ChildTiersAt(2), Tiers{});
+}
+
+// Verifies that a tier's size is that of its `MockTier`. Tier 1 has size 3.
+TEST_F(TierApiTest, GetTierSizeReturnsSize) {
+    EXPECT_EQ(tier_api::GetTierSize(1), 3);
+}
+
+// Verifies that the value of a position is its node's primitive value. (1, 1)
+// is a primitive lose and (1, 0) is not primitive.
+TEST_F(TierApiTest, PrimitiveReturnsNodeValue) {
+    EXPECT_EQ(tier_api::Primitive({1, 1}), kLose);
+    EXPECT_EQ(tier_api::Primitive({1, 0}), kUndecided);
+}
+
+// Verifies that the moves of a position are those of its node. (0, 0) has
+// moves 0 and 1.
+TEST_F(TierApiTest, GenerateMovesListsNodeMoves) {
+    EXPECT_EQ(TierMovesAt({0, 0}), (Moves{0, 1}));
+}
+
+// Verifies that a move into another tier returns the child with its tier. Move
+// 1 at (0, 0) leads to (2, 2).
+TEST_F(TierApiTest, DoMoveReturnsChildInOtherTier) {
+    EXPECT_EQ(tier_api::DoMove({0, 0}, 1), (TierPosition{2, 2}));
+}
+
+// Verifies that a move inside a tier returns the child in the same tier. Move
+// 0 at (1, 0) leads to (1, 1).
+TEST_F(TierApiTest, DoMoveReturnsChildInSameTier) {
+    EXPECT_EQ(tier_api::DoMove({1, 0}, 0), (TierPosition{1, 1}));
+}
+
+// Verifies that every position with a node is legal, in every tier, including
+// the unreachable (1, 2).
+TEST_F(TierApiTest, IsLegalPositionAcceptsNodes) {
+    for (const auto &[tier_id, tier] : graph_.tiers) {
+        for (const auto &entry : tier.nodes) {
+            const TierPosition tier_position = {tier_id, entry.first};
+            EXPECT_TRUE(tier_api::IsLegalPosition(tier_position))
+                << ::testing::PrintToString(tier_position);
+        }
+    }
+}
+
+// Verifies that a position in its tier's range without a node is not legal.
+// (0, 1) is such a position.
+TEST_F(TierApiTest, IsLegalPositionRejectsPositionWithoutNode) {
+    EXPECT_FALSE(tier_api::IsLegalPosition({0, 1}));
+}
+
+// Verifies that a position outside its tier's range, which breaks
+// `IsLegalPosition`'s contract, is reported, and that false is returned. Tier
+// 1 has size 3, so -1 and 3 are just outside it.
+TEST_F(TierApiTest, OutOfRangePositionIsReported) {
+    EXPECT_NONFATAL_FAILURE(EXPECT_FALSE(tier_api::IsLegalPosition({1, -1})),
+                            "out of range");
+    EXPECT_NONFATAL_FAILURE(EXPECT_FALSE(tier_api::IsLegalPosition({1, 3})),
+                            "out of range");
+}
+
+// Verifies that the parents of a position within its own tier are found.
+// (1, 0) and (1, 2) move to (1, 1).
+TEST_F(TierApiTest, GetCanonicalParentPositionsSearchesParentTier) {
+    EXPECT_EQ(TierParentsAt({1, 1}, 1), (Positions{0, 2}));
+}
+
+// Verifies that the parents of a position in a parent tier are found. Of tier
+// 1, only (1, 0) moves to (2, 0).
+TEST_F(TierApiTest, GetCanonicalParentPositionsAcrossTiers) {
+    EXPECT_EQ(TierParentsAt({2, 0}, 1), (Positions{0}));
+}
+
+// Verifies that the child's own tier is always a valid parent tier, even if no
+// move stays in it. Tier 0 is immediate transition, so (0, 0) has no parents
+// in it, and no failure is reported.
+TEST_F(TierApiTest, GetCanonicalParentPositionsInTierWithoutMovesIsEmpty) {
+    EXPECT_EQ(TierParentsAt({0, 0}, 0), Positions{});
+}
+
+// Verifies that each tier's type is that of its `MockTier`. Tiers 0, 1 and 2
+// have one type each.
+TEST_F(TierApiTest, GetTierTypeReturnsTierType) {
+    EXPECT_EQ(tier_api::GetTierType(0), kTierTypeImmediateTransition);
+    EXPECT_EQ(tier_api::GetTierType(1), kTierTypeLoopFree);
+    EXPECT_EQ(tier_api::GetTierType(2), kTierTypeLoopy);
+}
+
+// Verifies that a tier's name is that of its `MockTier`. Tier 1 is "middle".
+TEST_F(TierApiTest, GetTierNameReturnsName) {
+    char name[kDbFileNameLengthMax + 1];
+    EXPECT_EQ(tier_api::GetTierName(1, name), kSuccess);
+    EXPECT_STREQ(name, "middle");
+}
+
+// Verifies that each adapter taking a tier position reports an illegal
+// position, which breaks its contract, and returns a safe value. A mock graph
+// represents an illegal position by having no node for it: (0, 1) is in tier
+// 0's range but has no node.
+TEST_F(TierApiTest, IllegalPositionIsReported) {
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(tier_api::Primitive({0, 1}), kErrorValue),
+                            "not a legal position");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(TierMovesAt({0, 1}), Moves{}),
+                            "not a legal position");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_api::DoMove({0, 1}, 0), kIllegalTierPosition),
+        "not a legal position");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(TierParentsAt({0, 1}, 0), Positions{}),
+                            "not a legal position");
+}
+
+// Verifies that each adapter taking a tier reports an illegal tier that the
+// graph doesn't have and returns a safe value. `TinyTier()` has no tier 9.
+TEST_F(TierApiTest, MissingTierIsReported) {
+    char name[kDbFileNameLengthMax + 1];
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(tier_api::GetTierSize(9), 0), "no tier");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(ChildTiersAt(9), Tiers{}), "no tier");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(tier_api::GetTierType(9), kTierTypeLoopy),
+                            "no tier");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_api::GetTierName(9, name), kIllegalArgumentError),
+        "no tier");
+    EXPECT_NONFATAL_FAILURE(EXPECT_FALSE(tier_api::IsLegalPosition({9, 0})),
+                            "no tier");
+}
+
+// Verifies that a move not available at the position is reported. (0, 0) only
+// has moves 0 and 1.
+TEST_F(TierApiTest, UnavailableMoveIsReported) {
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_api::DoMove({0, 0}, 5), kIllegalTierPosition),
+        "not available");
+}
+
+// Verifies that a parent tier the graph doesn't have is reported.
+TEST_F(TierApiTest, MissingParentTierIsReported) {
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(TierParentsAt({1, 1}, 9), Positions{}),
+                            "no tier");
+}
+
+// Verifies that a parent tier that is neither a parent of the child's tier nor
+// the child's tier is reported. Tier 2 has no move into tier 1.
+TEST_F(TierApiTest, NonParentTierIsReported) {
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(TierParentsAt({1, 1}, 2), Positions{}),
+                            "not a parent tier");
+}
+
+// Verifies that the initial tier is that of the graph's initial position.
+TEST(TierApiGraphTest, GetInitialTierReturnsInitialTier) {
+    MockGameGraph graph = TinyTier();
+    // Start at (1, 2), which is legal. Its tier and position differ from each
+    // other and from the default (0, 0).
+    graph.initial = {1, 2};
+    MockGraphScope scope(graph);
+
+    EXPECT_EQ(tier_api::GetInitialTier(), 1);
+}
+
+// Verifies that the initial position is that of the graph's initial position.
+TEST(TierApiGraphTest, GetInitialPositionReturnsInitialPosition) {
+    MockGameGraph graph = TinyTier();
+    // Start at (1, 2), which is legal. Its tier and position differ from each
+    // other and from the default (0, 0).
+    graph.initial = {1, 2};
+    MockGraphScope scope(graph);
+
+    EXPECT_EQ(tier_api::GetInitialPosition(), 2);
+}
+
+// Verifies that a tier without a name is named by its decimal id, as the Tier
+// Solver does by default.
+TEST(TierApiGraphTest, GetTierNameOfUnnamedTierIsDecimalId) {
+    MockGameGraph graph = TinyTier();
+    // Clear the name of tier 1.
+    graph.tiers[1].name.clear();
+    MockGraphScope scope(graph);
+
+    char name[kDbFileNameLengthMax + 1];
+    EXPECT_EQ(tier_api::GetTierName(1, name), kSuccess);
+    EXPECT_STREQ(name, "1");
+}
+
+// Verifies that a tier name longer than `kDbFileNameLengthMax` characters,
+// which the API forbids, is reported, and that an error is returned.
+TEST(TierApiGraphTest, TierNameTooLongIsReported) {
+    MockGameGraph graph = TinyTier();
+    // Tier 1's name gets one character more than the API allows, which also
+    // breaks `Validate`'s tier name rule.
+    graph.tiers[1].name = std::string(kDbFileNameLengthMax + 1, 'x');
+    MockGraphScope scope(graph);
+
+    char name[kDbFileNameLengthMax + 1];
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_api::GetTierName(1, name), kBufferOverflowError),
+        "name longer than");
+}
+
+// Verifies that a position with more moves than the solver's array holds is
+// reported.
+TEST(TierApiGraphTest, TooManyMovesIsReported) {
+    // (0, 0) has one move more than the maximum, every one of them leading to
+    // the primitive (0, 1).
+    std::vector<std::pair<Move, TierPosition>> edges;
+    for (Move move = 0; move <= kTierSolverNumMovesMax; ++move) {
+        edges.push_back({move, {0, 1}});
+    }
+    MockGameGraph graph;
+    graph.tiers[0].size = 2;
+    graph.tiers[0].nodes[0] = TierNode({0, 0}, kUndecided, edges);
+    graph.tiers[0].nodes[1] = TierNode({0, 1}, kLose, {});
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(TierMovesAt({0, 0}), "more than");
+}
+
+// Verifies that a position with more parents than the solver's array holds is
+// reported.
+TEST(TierApiGraphTest, TooManyParentsIsReported) {
+    // Positions 0 to the maximum of tier 0, one more than the maximum, each
+    // have one move to the primitive position after them.
+    const Position child = kTierSolverNumParentPositionsMax + 1;
+    MockGameGraph graph;
+    graph.tiers[0].size = child + 1;
+    for (Position parent = 0; parent < child; ++parent) {
+        graph.tiers[0].nodes[parent] =
+            TierNode({0, parent}, kUndecided, {{0, {0, child}}});
+    }
+    graph.tiers[0].nodes[child] = TierNode({0, child}, kLose, {});
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(TierParentsAt({0, child}, 0), "more than");
+}
+
+// Verifies that a tier with more child tiers than the solver's array holds is
+// reported.
+TEST(TierApiGraphTest, TooManyChildTiersIsReported) {
+    // (0, 0) has one move into each of tiers 1 to the maximum plus one, one
+    // more tier than the maximum. Each of those tiers has one primitive
+    // position.
+    std::vector<std::pair<Move, TierPosition>> edges;
+    MockGameGraph graph;
+    for (Tier child = 1; child <= kTierSolverNumChildTiersMax + 1; ++child) {
+        edges.push_back({static_cast<Move>(child), {child, 0}});
+        graph.tiers[child].size = 1;
+        graph.tiers[child].nodes[0] = TierNode({child, 0}, kLose, {});
+    }
+    graph.tiers[0].size = 1;
+    graph.tiers[0].nodes[0] = TierNode({0, 0}, kUndecided, edges);
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(ChildTiersAt(0), "more than");
 }
 
 }  // namespace

@@ -13,8 +13,17 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <sstream>
 #include <string>
 #include <vector>
+
+extern "C" {
+#include "core/constants.h"
+#include "core/types/database/database.h"
+#include "core/types/gamesman_status.h"
+}
 
 namespace gamesman_test {
 
@@ -22,6 +31,39 @@ namespace {
 
 const MockGameGraph *active_graph = nullptr;
 bool scope_alive = false;
+
+// Returns `tier_position` as "(tier <tier>, position <position>)".
+std::string Describe(TierPosition tier_position) {
+    std::ostringstream out;
+    out << "(tier " << tier_position.tier << ", position "
+        << tier_position.position << ")";
+    return out.str();
+}
+
+// Returns the node at `tier_position` in `graph`, or records a failure and
+// returns nullptr if the position is not legal.
+const MockNode *NodeOrFail(const MockGameGraph &graph,
+                           TierPosition tier_position, const char *caller) {
+    const MockNode *node = FindNode(graph, tier_position);
+    if (!node) {
+        ADD_FAILURE() << caller << " called with " << Describe(tier_position)
+                      << ", which is not a legal position of the mock game";
+    }
+    return node;
+}
+
+// Returns the tier `tier` of the active graph, or records a failure and
+// returns nullptr if the graph has no such tier.
+const MockTier *TierOrFail(Tier tier, const char *caller) {
+    const MockGameGraph &graph = ActiveGraph();
+    auto it = graph.tiers.find(tier);
+    if (it == graph.tiers.end()) {
+        ADD_FAILURE() << caller << " called with tier " << tier
+                      << ", but the mock game has no tier " << tier;
+        return nullptr;
+    }
+    return &it->second;
+}
 
 // Returns the active graph, or records a failure and returns nullptr if the
 // graph uses any tier other than the regular tier. The regular adapters drop
@@ -47,22 +89,31 @@ const MockNode *RegularNodeOrFail(Position position, const char *caller) {
     const MockGameGraph *graph = RegularGraphOrFail(caller);
     if (!graph) return nullptr;
 
-    const MockNode *node = FindNode(*graph, {kMockRegularTier, position});
-    if (!node) {
-        ADD_FAILURE() << caller << " called with position " << position
-                      << ", which is not a legal position of the mock game";
+    return NodeOrFail(*graph, {kMockRegularTier, position}, caller);
+}
+
+// Returns whether `tier_position.position` is in `[0, size)`, where `size` is
+// the size of its tier, recording a failure if it isn't. The solver APIs leave
+// out-of-range positions undefined, so a correct solver never passes one.
+bool InRangeOrFail(TierPosition tier_position, int64_t size,
+                   const char *caller) {
+    if (tier_position.position >= 0 && tier_position.position < size) {
+        return true;
     }
-    return node;
+    ADD_FAILURE() << caller << " called with " << Describe(tier_position)
+                  << ", which is out of range [0, " << size << ") of its tier";
+    return false;
 }
 
 // Returns whether `node` has a move `move`, recording a failure if it doesn't.
-bool HasMoveOrFail(const MockNode &node, Position position, Move move,
+bool HasMoveOrFail(const MockNode &node, TierPosition tier_position, Move move,
                    const char *caller) {
     for (const auto &edge : node.edges) {
         if (edge.first == move) return true;
     }
     ADD_FAILURE() << caller << " called with move " << move
-                  << ", which is not available at mock position " << position;
+                  << ", which is not available at mock position "
+                  << Describe(tier_position);
     return false;
 }
 
@@ -77,13 +128,14 @@ CString ToCString(const std::string &str) {
 }
 
 // Returns `str`, the position string of kind `kind` of mock position
-// `position`, as a `CString`. Records a failure and returns the null `CString`
-// if `str` is empty, since a correct game has both position strings for every
-// legal position.
+// `tier_position`, as a `CString`. Records a failure and returns the null
+// `CString` if `str` is empty, since a correct game has both position strings
+// for every legal position.
 CString PositionStringOrFail(const std::string &str, const char *kind,
-                             Position position) {
+                             TierPosition tier_position) {
     if (str.empty()) {
-        ADD_FAILURE() << "mock position " << position << " has no " << kind
+        ADD_FAILURE() << "mock position " << Describe(tier_position)
+                      << " has no " << kind
                       << " position string; a correct game has one for every "
                          "legal position";
         return CStringGetNull();
@@ -119,6 +171,147 @@ const MockGameGraph &ActiveGraph() {
     }
     return *active_graph;
 }
+
+namespace mock_game_api::tier {
+
+Tier GetInitialTier(void) { return ActiveGraph().initial.tier; }
+
+Position GetInitialPosition(void) { return ActiveGraph().initial.position; }
+
+int GetChildTiers(Tier tier, Tier *child_tiers) {
+    if (!TierOrFail(tier, "GetChildTiers")) return 0;
+
+    int num_children = 0;
+    for (Tier child : ChildTiersOf(ActiveGraph(), tier)) {
+        if (num_children == kTierSolverNumChildTiersMax) {
+            ADD_FAILURE() << "mock tier " << tier << " has more than "
+                          << kTierSolverNumChildTiersMax << " child tiers";
+            break;
+        }
+        child_tiers[num_children++] = child;
+    }
+    return num_children;
+}
+
+int64_t GetTierSize(Tier tier) {
+    const MockTier *mock_tier = TierOrFail(tier, "GetTierSize");
+    return mock_tier ? mock_tier->size : 0;
+}
+
+Value Primitive(TierPosition tier_position) {
+    const MockNode *node =
+        NodeOrFail(ActiveGraph(), tier_position, "Primitive");
+    return node ? node->primitive : kErrorValue;
+}
+
+int GenerateMoves(TierPosition tier_position, Move *moves) {
+    const MockNode *node =
+        NodeOrFail(ActiveGraph(), tier_position, "GenerateMoves");
+    if (!node) return 0;
+
+    int num_moves = 0;
+    for (const auto &edge : node->edges) {
+        if (num_moves == kTierSolverNumMovesMax) {
+            ADD_FAILURE() << "mock position " << Describe(tier_position)
+                          << " has more than " << kTierSolverNumMovesMax
+                          << " moves";
+            break;
+        }
+        moves[num_moves++] = edge.first;
+    }
+    return num_moves;
+}
+
+TierPosition DoMove(TierPosition tier_position, Move move) {
+    const MockNode *node = NodeOrFail(ActiveGraph(), tier_position, "DoMove");
+    if (!node) return kIllegalTierPosition;
+
+    for (const auto &[edge_move, child] : node->edges) {
+        if (edge_move == move) return child;
+    }
+    ADD_FAILURE() << "DoMove called with move " << move
+                  << ", which is not available at mock position "
+                  << Describe(tier_position);
+    return kIllegalTierPosition;
+}
+
+bool IsLegalPosition(TierPosition tier_position) {
+    const MockTier *mock_tier =
+        TierOrFail(tier_position.tier, "IsLegalPosition");
+    return mock_tier &&
+           InRangeOrFail(tier_position, mock_tier->size, "IsLegalPosition") &&
+           FindNode(ActiveGraph(), tier_position);
+}
+
+int GetCanonicalParentPositions(TierPosition child, Tier parent_tier,
+                                Position *parents) {
+    const MockGameGraph &graph = ActiveGraph();
+    if (!NodeOrFail(graph, child, "GetCanonicalParentPositions")) return 0;
+    if (!TierOrFail(parent_tier, "GetCanonicalParentPositions")) return 0;
+
+    // The child's own tier is always a valid parent tier, although the tier
+    // graph excludes it.
+    const std::vector<Tier> children = ChildTiersOf(graph, parent_tier);
+    if (parent_tier != child.tier && std::find(children.begin(), children.end(),
+                                               child.tier) == children.end()) {
+        ADD_FAILURE() << "GetCanonicalParentPositions called with tier "
+                      << parent_tier << ", which is not a parent tier of "
+                      << Describe(child);
+        return 0;
+    }
+
+    int num_parents = 0;
+    for (Position parent : ParentsOf(graph, child, parent_tier)) {
+        if (num_parents == kTierSolverNumParentPositionsMax) {
+            ADD_FAILURE() << "mock position " << Describe(child)
+                          << " has more than "
+                          << kTierSolverNumParentPositionsMax
+                          << " parents in tier " << parent_tier;
+            break;
+        }
+        parents[num_parents++] = parent;
+    }
+    return num_parents;
+}
+
+TierType GetTierType(Tier tier) {
+    const MockTier *mock_tier = TierOrFail(tier, "GetTierType");
+    return mock_tier ? mock_tier->type : kTierTypeLoopy;
+}
+
+int GetTierName(Tier tier, char *name) {
+    const MockTier *mock_tier = TierOrFail(tier, "GetTierName");
+    if (!mock_tier) return kIllegalArgumentError;
+
+    const std::string str =
+        mock_tier->name.empty() ? std::to_string(tier) : mock_tier->name;
+    std::snprintf(name, kDbFileNameLengthMax + 1, "%s", str.c_str());
+    if (str.size() > static_cast<size_t>(kDbFileNameLengthMax)) {
+        ADD_FAILURE() << "mock tier " << tier << " has a name longer than "
+                      << kDbFileNameLengthMax
+                      << " characters, which the Tier Solver API forbids";
+        return kBufferOverflowError;
+    }
+    return kSuccess;
+}
+
+TierSolverApi DefaultTierSolverApi(void) {
+    TierSolverApi api = {};
+    api.GetInitialTier = &GetInitialTier;
+    api.GetChildTiers = &GetChildTiers;
+    api.GetTierSize = &GetTierSize;
+    api.GetInitialPosition = &GetInitialPosition;
+    api.Primitive = &Primitive;
+    api.GenerateMoves = &GenerateMoves;
+    api.DoMove = &DoMove;
+    api.IsLegalPosition = &IsLegalPosition;
+    api.GetCanonicalParentPositions = &GetCanonicalParentPositions;
+    api.GetTierType = &GetTierType;
+    api.GetTierName = &GetTierName;
+    return api;
+}
+
+}  // namespace mock_game_api::tier
 
 namespace mock_game_api::regular {
 
@@ -181,7 +374,14 @@ Position DoMove(Position position, Move move) {
 
 bool IsLegalPosition(Position position) {
     const MockGameGraph *graph = RegularGraphOrFail("IsLegalPosition");
-    return graph && FindNode(*graph, {kMockRegularTier, position});
+    if (!graph) return false;
+
+    // A graph without the regular tier has no positions in range.
+    auto it = graph->tiers.find(kMockRegularTier);
+    const int64_t size = it == graph->tiers.end() ? 0 : it->second.size;
+    return InRangeOrFail({kMockRegularTier, position}, size,
+                         "IsLegalPosition") &&
+           FindNode(*graph, {kMockRegularTier, position});
 }
 
 int GetCanonicalParentPositions(Position position, Position *parents) {
@@ -264,19 +464,22 @@ CString PositionToFormalPosition(Position position) {
     const MockNode *node =
         RegularNodeOrFail(position, "PositionToFormalPosition");
     if (!node) return CStringGetNull();
-    return PositionStringOrFail(node->formal, "formal", position);
+    return PositionStringOrFail(node->formal, "formal",
+                                {kMockRegularTier, position});
 }
 
 CString PositionToAutoGuiPosition(Position position) {
     const MockNode *node =
         RegularNodeOrFail(position, "PositionToAutoGuiPosition");
     if (!node) return CStringGetNull();
-    return PositionStringOrFail(node->autogui, "AutoGUI", position);
+    return PositionStringOrFail(node->autogui, "AutoGUI",
+                                {kMockRegularTier, position});
 }
 
 CString MoveToFormalMove(Position position, Move move) {
     const MockNode *node = RegularNodeOrFail(position, "MoveToFormalMove");
-    if (!node || !HasMoveOrFail(*node, position, move, "MoveToFormalMove")) {
+    if (!node || !HasMoveOrFail(*node, {kMockRegularTier, position}, move,
+                                "MoveToFormalMove")) {
         return CStringGetNull();
     }
     return ToCString("m" + std::to_string(move));
@@ -284,7 +487,8 @@ CString MoveToFormalMove(Position position, Move move) {
 
 CString MoveToAutoGuiMove(Position position, Move move) {
     const MockNode *node = RegularNodeOrFail(position, "MoveToAutoGuiMove");
-    if (!node || !HasMoveOrFail(*node, position, move, "MoveToAutoGuiMove")) {
+    if (!node || !HasMoveOrFail(*node, {kMockRegularTier, position}, move,
+                                "MoveToAutoGuiMove")) {
         return CStringGetNull();
     }
     return ToCString("a" + std::to_string(move));
