@@ -48,4 +48,45 @@ MockGameGraph TinyRegular() {
     return graph;
 }
 
+MockNode TierNode(TierPosition tier_position, Value primitive,
+                  std::vector<std::pair<Move, TierPosition>> edges) {
+    MockNode node;
+    node.primitive = primitive;
+    node.edges = std::move(edges);
+    const std::string tier = std::to_string(tier_position.tier);
+    const std::string position = std::to_string(tier_position.position);
+    node.formal = "t" + tier + "p" + position;
+    node.autogui = "1_" + tier + "_" + position;
+    return node;
+}
+
+MockGameGraph TinyTier() {
+    MockGameGraph graph;
+
+    MockTier &start = graph.tiers[0];
+    start.size = 2;  // Position 1 is in range but illegal.
+    start.type = kTierTypeImmediateTransition;
+    start.name = "start";
+    start.nodes[0] = TierNode({0, 0}, kUndecided, {{0, {1, 0}}, {1, {2, 2}}});
+
+    MockTier &middle = graph.tiers[1];
+    middle.size = 3;
+    middle.type = kTierTypeLoopFree;
+    middle.name = "middle";
+    middle.nodes[0] = TierNode({1, 0}, kUndecided, {{0, {1, 1}}, {1, {2, 0}}});
+    middle.nodes[1] = TierNode({1, 1}, kLose, {});
+    middle.nodes[2] = TierNode({1, 2}, kUndecided, {{0, {1, 1}}});
+
+    MockTier &end = graph.tiers[2];
+    end.size = 3;
+    end.type = kTierTypeLoopy;
+    end.name = "end";
+    end.nodes[0] = TierNode({2, 0}, kUndecided, {{0, {2, 1}}});
+    end.nodes[1] = TierNode({2, 1}, kUndecided, {{0, {2, 0}}});
+    end.nodes[2] = TierNode({2, 2}, kTie, {});
+
+    graph.initial = {0, 0};
+    return graph;
+}
+
 }  // namespace gamesman_test

@@ -31,6 +31,7 @@ struct NamedGraph {
 // Add an entry for each graph added to mock_game_graphs.h.
 constexpr NamedGraph kGraphs[] = {
     {"TinyRegular", &gamesman_test::TinyRegular},
+    {"TinyTier", &gamesman_test::TinyTier},
     {"DemoTiers", &gamesman_test::DemoTiers},
     {"DemoBroken", &gamesman_test::DemoBroken},
     {"DemoLarge", &gamesman_test::DemoLarge},
