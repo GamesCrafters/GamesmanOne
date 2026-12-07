@@ -149,8 +149,8 @@ typedef struct RegularSolverApi {
      * that \p position is illegal, then it is definitely not reachable from the
      * inital position.
      *
-     * @note Assumes \p position is between 0 and GetNumPositions(). Passing an
-     * out-of-bounds \p position results in undefined behavior.
+     * @note Assumes \p position is between 0 and GetNumPositions() - 1.
+     * Passing an out-of-bounds \p position results in undefined behavior.
      *
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.

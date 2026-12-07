@@ -223,9 +223,10 @@ typedef struct TierSolverApi {
      * safe to be passed as parameters to other API functions such as
      * \c TierSolverApi::GenerateMoves and \c TierSolverApi::DoMove .
      *
-     * @note Assumes \p tier_position.position is between 0 and
-     * GetTierSize(tier_position.tier) - 1. Passing an out-of-bounds position
-     * results in undefined behavior.
+     * @note Assumes \p tier_position.tier is reachable from the initial tier
+     * in the tier graph, and that \p tier_position.position is between 0 and
+     * GetTierSize(tier_position.tier) - 1. Passing an unreachable tier or an
+     * out-of-bounds position results in undefined behavior.
      *
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.
