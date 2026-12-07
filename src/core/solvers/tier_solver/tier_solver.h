@@ -99,9 +99,12 @@ typedef struct TierSolverApi {
      * tiers, including ones that are not canonical if tier symmetry removal is
      * implemented, will be returned.
      *
-     * @details A child tier is a tier that has at least one position that can
-     * be reached by performing a single move from a position within its parent
-     * tier.
+     * @details A child tier is a tier other than \p tier that has at least one
+     * position that can be reached by performing a single move from a position
+     * within \p tier . The tier itself is never included, even if some moves
+     * stay within it, as they commonly do in loopy games. The child tiers
+     * therefore define the tier graph of the game, which must be a directed
+     * acyclic graph.
      *
      * @note The current version of the Tier Solver does not support generating
      * more than \c kTierSolverNumChildTiersMax child tiers.
@@ -380,8 +383,14 @@ typedef struct TierSolverApi {
      *
      * @note Assumes \p parent_tier is a valid tier and \p child is a valid tier
      * position. Passing an invalid \p child , an invalid \p parent_tier , or a
-     * \p parent_tier that is not actually a parent of the given \p child
-     * results in undefined behavior.
+     * \p parent_tier that is neither a parent of \c child.tier in the tier
+     * graph nor \c child.tier itself results in undefined behavior.
+     *
+     * @note \c child.tier itself is always a valid \p parent_tier , even though
+     * the tier graph excludes it (see \c TierSolverApi::GetChildTiers ). Unless
+     * a tier is of type \c kTierTypeImmediateTransition , it is assumed to have
+     * moves within itself, so the solver may ask for parents within the
+     * child's own tier. The result is empty if no such parents exist.
      *
      * @note To simplify game implementation, this function is allowed to
      * generate illegal/primitive parent positions. It is therefore the caller's
