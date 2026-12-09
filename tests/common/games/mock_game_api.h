@@ -37,6 +37,7 @@ extern "C" {
 #include "core/types/base.h"
 #include "core/types/move_array.h"
 #include "core/types/uwapi/uwapi_regular.h"
+#include "core/types/uwapi/uwapi_tier.h"
 }
 
 namespace gamesman_test {
@@ -226,6 +227,112 @@ TierSolverApi DefaultTierSolverApi(void);
 }  // namespace mock_game_api::tier
 
 /**
+ * @brief Default tier UWAPI adapters that read the active graph.
+ *
+ * @details They live in their own namespace because UWAPI's `GenerateMoves`
+ * has a different signature from the Tier Solver API's. `GetInitialTier`,
+ * `GetInitialPosition`, `DoMove` and `Primitive` have the same signatures, so
+ * `DefaultUwapiTier` uses the Tier Solver API adapters for them.
+ *
+ * Strings are derived from the graph:
+ *   - the formal and AutoGUI positions are `MockNode::formal` and
+ *     `MockNode::autogui`, which every node must have (see `Validate`). Asking
+ *     for a string that the graph left empty is reported as a gtest failure;
+ *   - a formal position is legal if it is the `formal` string of a node in any
+ *     tier;
+ *   - the formal move of move `m` is "m<m>" and its AutoGUI move is "a<m>",
+ *     for example "m1" and "a1".
+ *
+ * Contract violations, such as an illegal tier position, are reported as gtest
+ * failures.
+ */
+namespace mock_game_api::tier::uwapi {
+
+/**
+ * @brief Returns the moves available at `tier_position`.
+ *
+ * @param[in] tier_position Legal tier position.
+ *
+ * @return The moves, in the order of `MockNode::edges`, owned by the caller.
+ */
+MoveArray GenerateMoves(TierPosition tier_position);
+
+/**
+ * @brief Returns whether `formal_position` is the formal string of a legal
+ * tier position.
+ *
+ * @param[in] formal_position String to check. May be `NULL`.
+ *
+ * @return `true` if a node in any tier has `formal_position` as its
+ * `MockNode::formal`, or `false` otherwise. The empty string is never legal,
+ * even in a graph that left a node's string empty.
+ */
+bool IsLegalFormalPosition(ReadOnlyString formal_position);
+
+/**
+ * @brief Returns the tier position whose formal string is `formal_position`.
+ *
+ * @param[in] formal_position String for which `IsLegalFormalPosition` returns
+ * `true`.
+ *
+ * @return The tier position. If `formal_position` is not legal, records a
+ * gtest failure and returns `kIllegalTierPosition`.
+ */
+TierPosition FormalPositionToTierPosition(ReadOnlyString formal_position);
+
+/**
+ * @brief Returns the formal string of `tier_position`.
+ *
+ * @param[in] tier_position Legal tier position.
+ *
+ * @return `MockNode::formal` as a `CString` owned by the caller. If it is
+ * empty, records a gtest failure and returns the null `CString`.
+ */
+CString TierPositionToFormalPosition(TierPosition tier_position);
+
+/**
+ * @brief Returns the AutoGUI string of `tier_position`.
+ *
+ * @param[in] tier_position Legal tier position.
+ *
+ * @return `MockNode::autogui` as a `CString` owned by the caller. If it is
+ * empty, records a gtest failure and returns the null `CString`.
+ */
+CString TierPositionToAutoGuiPosition(TierPosition tier_position);
+
+/**
+ * @brief Returns the formal string of `move` at `tier_position`.
+ *
+ * @param[in] tier_position Legal tier position.
+ * @param[in] move A move available at `tier_position`.
+ *
+ * @return "m<move>" as a `CString` owned by the caller.
+ */
+CString MoveToFormalMove(TierPosition tier_position, Move move);
+
+/**
+ * @brief Returns the AutoGUI string of `move` at `tier_position`.
+ *
+ * @param[in] tier_position Legal tier position.
+ * @param[in] move A move available at `tier_position`.
+ *
+ * @return "a<move>" as a `CString` owned by the caller.
+ */
+CString MoveToAutoGuiMove(TierPosition tier_position, Move move);
+
+/**
+ * @brief Returns a `UwapiTier` made of the adapters above.
+ *
+ * @details The optional `GetRandomLegalTierPosition` and `GeneratePartmoves`
+ * are left `NULL`. Tests that need them supply their own functions.
+ *
+ * @return The API, which tests may copy and modify.
+ */
+UwapiTier DefaultUwapiTier(void);
+
+}  // namespace mock_game_api::tier::uwapi
+
+/**
  * @brief Default Regular Solver API adapters that read the active graph.
  *
  * @details The Regular Solver API has no tiers, so the active graph must only
@@ -311,8 +418,6 @@ int GetCanonicalParentPositions(Position position, Position *parents);
 RegularSolverApi DefaultRegularSolverApi(void);
 
 }  // namespace mock_game_api::regular
-
-// TODO: add tier UWAPI adapters in `mock_game_api::tier::uwapi`.
 
 /**
  * @brief Default regular UWAPI adapters that read the active graph.

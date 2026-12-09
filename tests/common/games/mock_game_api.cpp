@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -141,6 +142,50 @@ CString PositionStringOrFail(const std::string &str, const char *kind,
         return CStringGetNull();
     }
     return ToCString(str);
+}
+
+// Returns the moves of `node` as a `MoveArray` owned by the caller, or an
+// empty array if `node` is null.
+MoveArray MovesOf(const MockNode *node) {
+    MoveArray moves;
+    MoveArrayInit(&moves);
+    if (!node) return moves;
+
+    for (const auto &edge : node->edges) {
+        if (!MoveArrayAppend(&moves, edge.first)) {
+            ADD_FAILURE() << "out of memory generating moves";
+            break;
+        }
+    }
+    return moves;
+}
+
+// Returns "<prefix><move>" as a `CString`, the string of `move` at mock
+// position `tier_position`, whose node is `node`. Returns the null `CString`
+// if `node` is null, or if `move` is not available at it, which is recorded as
+// a failure.
+CString MoveStringOrFail(const MockNode *node, TierPosition tier_position,
+                         Move move, const char *prefix, const char *caller) {
+    if (!node || !HasMoveOrFail(*node, tier_position, move, caller)) {
+        return CStringGetNull();
+    }
+    return ToCString(prefix + std::to_string(move));
+}
+
+// Returns the tier position whose node has `formal_position` as its formal
+// string in the active graph, or nothing if there is none. Null and empty
+// strings match no node, even in a graph that left a node's string empty.
+std::optional<TierPosition> FindFormalPosition(ReadOnlyString formal_position) {
+    if (!formal_position || !*formal_position) return std::nullopt;
+
+    for (const auto &[tier, mock_tier] : ActiveGraph().tiers) {
+        for (const auto &[position, node] : mock_tier.nodes) {
+            if (node.formal == formal_position) {
+                return TierPosition{tier, position};
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -313,6 +358,72 @@ TierSolverApi DefaultTierSolverApi(void) {
 
 }  // namespace mock_game_api::tier
 
+namespace mock_game_api::tier::uwapi {
+
+MoveArray GenerateMoves(TierPosition tier_position) {
+    return MovesOf(NodeOrFail(ActiveGraph(), tier_position, "GenerateMoves"));
+}
+
+bool IsLegalFormalPosition(ReadOnlyString formal_position) {
+    return FindFormalPosition(formal_position).has_value();
+}
+
+TierPosition FormalPositionToTierPosition(ReadOnlyString formal_position) {
+    const std::optional<TierPosition> found =
+        FindFormalPosition(formal_position);
+    if (found) return *found;
+
+    ADD_FAILURE() << "FormalPositionToTierPosition called with \""
+                  << (formal_position ? formal_position : "(null)")
+                  << "\", which is not a legal formal position";
+    return kIllegalTierPosition;
+}
+
+CString TierPositionToFormalPosition(TierPosition tier_position) {
+    const MockNode *node = NodeOrFail(ActiveGraph(), tier_position,
+                                      "TierPositionToFormalPosition");
+    if (!node) return CStringGetNull();
+    return PositionStringOrFail(node->formal, "formal", tier_position);
+}
+
+CString TierPositionToAutoGuiPosition(TierPosition tier_position) {
+    const MockNode *node = NodeOrFail(ActiveGraph(), tier_position,
+                                      "TierPositionToAutoGuiPosition");
+    if (!node) return CStringGetNull();
+    return PositionStringOrFail(node->autogui, "AutoGUI", tier_position);
+}
+
+CString MoveToFormalMove(TierPosition tier_position, Move move) {
+    const MockNode *node =
+        NodeOrFail(ActiveGraph(), tier_position, "MoveToFormalMove");
+    return MoveStringOrFail(node, tier_position, move, "m", "MoveToFormalMove");
+}
+
+CString MoveToAutoGuiMove(TierPosition tier_position, Move move) {
+    const MockNode *node =
+        NodeOrFail(ActiveGraph(), tier_position, "MoveToAutoGuiMove");
+    return MoveStringOrFail(node, tier_position, move, "a",
+                            "MoveToAutoGuiMove");
+}
+
+UwapiTier DefaultUwapiTier(void) {
+    UwapiTier api = {};
+    api.GetInitialTier = &mock_game_api::tier::GetInitialTier;
+    api.GetInitialPosition = &mock_game_api::tier::GetInitialPosition;
+    api.GenerateMoves = &GenerateMoves;
+    api.DoMove = &mock_game_api::tier::DoMove;
+    api.Primitive = &mock_game_api::tier::Primitive;
+    api.IsLegalFormalPosition = &IsLegalFormalPosition;
+    api.FormalPositionToTierPosition = &FormalPositionToTierPosition;
+    api.TierPositionToFormalPosition = &TierPositionToFormalPosition;
+    api.TierPositionToAutoGuiPosition = &TierPositionToAutoGuiPosition;
+    api.MoveToFormalMove = &MoveToFormalMove;
+    api.MoveToAutoGuiMove = &MoveToAutoGuiMove;
+    return api;
+}
+
+}  // namespace mock_game_api::tier::uwapi
+
 namespace mock_game_api::regular {
 
 int64_t GetNumPositions(void) {
@@ -418,18 +529,7 @@ RegularSolverApi DefaultRegularSolverApi(void) {
 namespace mock_game_api::regular::uwapi {
 
 MoveArray GenerateMoves(Position position) {
-    MoveArray moves;
-    MoveArrayInit(&moves);
-    const MockNode *node = RegularNodeOrFail(position, "GenerateMoves");
-    if (!node) return moves;
-
-    for (const auto &edge : node->edges) {
-        if (!MoveArrayAppend(&moves, edge.first)) {
-            ADD_FAILURE() << "out of memory generating moves";
-            break;
-        }
-    }
-    return moves;
+    return MovesOf(RegularNodeOrFail(position, "GenerateMoves"));
 }
 
 bool IsLegalFormalPosition(ReadOnlyString formal_position) {
@@ -478,20 +578,14 @@ CString PositionToAutoGuiPosition(Position position) {
 
 CString MoveToFormalMove(Position position, Move move) {
     const MockNode *node = RegularNodeOrFail(position, "MoveToFormalMove");
-    if (!node || !HasMoveOrFail(*node, {kMockRegularTier, position}, move,
-                                "MoveToFormalMove")) {
-        return CStringGetNull();
-    }
-    return ToCString("m" + std::to_string(move));
+    return MoveStringOrFail(node, {kMockRegularTier, position}, move, "m",
+                            "MoveToFormalMove");
 }
 
 CString MoveToAutoGuiMove(Position position, Move move) {
     const MockNode *node = RegularNodeOrFail(position, "MoveToAutoGuiMove");
-    if (!node || !HasMoveOrFail(*node, {kMockRegularTier, position}, move,
-                                "MoveToAutoGuiMove")) {
-        return CStringGetNull();
-    }
-    return ToCString("a" + std::to_string(move));
+    return MoveStringOrFail(node, {kMockRegularTier, position}, move, "a",
+                            "MoveToAutoGuiMove");
 }
 
 UwapiRegular DefaultUwapiRegular(void) {

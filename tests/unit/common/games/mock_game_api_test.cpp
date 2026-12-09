@@ -57,7 +57,7 @@ using gamesman_test::TinyRegular;
 using gamesman_test::TinyTier;
 namespace tier_api = gamesman_test::mock_game_api::tier;
 namespace regular_api = gamesman_test::mock_game_api::regular;
-// TODO: add a `tier_uwapi` alias when the tier UWAPI adapters are implemented.
+namespace tier_uwapi = gamesman_test::mock_game_api::tier::uwapi;
 namespace regular_uwapi = gamesman_test::mock_game_api::regular::uwapi;
 
 using Moves = std::vector<Move>;
@@ -105,6 +105,15 @@ Positions TierParentsAt(TierPosition child, Tier parent_tier) {
     int num_parents =
         tier_api::GetCanonicalParentPositions(child, parent_tier, parents);
     return Positions(parents, parents + num_parents);
+}
+
+// Returns the moves at `tier_position` of the active graph, via the tier UWAPI
+// adapter.
+Moves TierUwapiMovesAt(TierPosition tier_position) {
+    MoveArray moves = tier_uwapi::GenerateMoves(tier_position);
+    Moves ret(moves.array, moves.array + moves.size);
+    MoveArrayDestroy(&moves);
+    return ret;
 }
 
 // Returns the child tiers of `tier` of the active graph, via the Tier Solver
@@ -160,6 +169,9 @@ class TinyTierActiveTest : public ::testing::Test {
 
 // Tests of the Tier Solver API adapters on the unmodified `TinyTier()`.
 using TierApiTest = TinyTierActiveTest;
+
+// Tests of the tier UWAPI adapters on the unmodified `TinyTier()`.
+using TierUwapiTest = TinyTierActiveTest;
 
 // Tests of the Regular Solver API adapters on the unmodified `TinyRegular()`.
 using RegularApiTest = TinyRegularActiveTest;
@@ -889,6 +901,196 @@ TEST(TierApiGraphTest, TooManyChildTiersIsReported) {
     MockGraphScope scope(graph);
 
     EXPECT_NONFATAL_FAILURE(ChildTiersAt(0), "more than");
+}
+
+// ============================ Tier UWAPI adapters ============================
+
+// Verifies that the moves of a tier position are those of its node. (1, 0) has
+// moves 0 and 1.
+TEST_F(TierUwapiTest, GenerateMovesListsNodeMoves) {
+    EXPECT_EQ(TierUwapiMovesAt({1, 0}), (Moves{0, 1}));
+}
+
+// Verifies that a primitive tier position has no moves. (1, 1) is a primitive
+// lose.
+TEST_F(TierUwapiTest, GenerateMovesAtPrimitiveIsEmpty) {
+    EXPECT_EQ(TierUwapiMovesAt({1, 1}), Moves{});
+}
+
+// Verifies that the formal position of a tier position is its node's formal
+// string. (2, 1)'s is "t2p1".
+TEST_F(TierUwapiTest, TierPositionToFormalPositionReturnsNodeString) {
+    EXPECT_EQ(Take(tier_uwapi::TierPositionToFormalPosition({2, 1})), "t2p1");
+}
+
+// Verifies that the AutoGUI position of a tier position is its node's AutoGUI
+// string. (2, 1)'s is "1_2_1".
+TEST_F(TierUwapiTest, TierPositionToAutoGuiPositionReturnsNodeString) {
+    EXPECT_EQ(Take(tier_uwapi::TierPositionToAutoGuiPosition({2, 1})), "1_2_1");
+}
+
+// Verifies that a formal string leads back to the tier position of its node,
+// in a tier other than the initial one. "t2p1" is the formal string of (2, 1).
+TEST_F(TierUwapiTest, FormalPositionToTierPositionFindsNode) {
+    EXPECT_EQ(tier_uwapi::FormalPositionToTierPosition("t2p1"),
+              (TierPosition{2, 1}));
+}
+
+// Verifies that the formal string of every node is legal, in every tier,
+// including "t1p2" of the unreachable (1, 2).
+TEST_F(TierUwapiTest, IsLegalFormalPositionAcceptsEveryTier) {
+    for (const auto &tier_entry : graph_.tiers) {
+        for (const auto &node_entry : tier_entry.second.nodes) {
+            const std::string &formal = node_entry.second.formal;
+            EXPECT_TRUE(tier_uwapi::IsLegalFormalPosition(formal.c_str()))
+                << formal;
+        }
+    }
+}
+
+// Verifies that a string that is no node's formal string is illegal. "t0p1"
+// would belong to (0, 1), which is illegal and so has no node.
+TEST_F(TierUwapiTest, IsLegalFormalPositionRejectsUnknownString) {
+    EXPECT_FALSE(tier_uwapi::IsLegalFormalPosition("t0p1"));
+}
+
+// Verifies that an AutoGUI string is not accepted as a formal string. "1_1_0"
+// is the AutoGUI string of (1, 0).
+TEST_F(TierUwapiTest, IsLegalFormalPositionRejectsAutoGuiString) {
+    EXPECT_FALSE(tier_uwapi::IsLegalFormalPosition("1_1_0"));
+}
+
+// Verifies that a null string is illegal.
+TEST_F(TierUwapiTest, IsLegalFormalPositionRejectsNull) {
+    EXPECT_FALSE(tier_uwapi::IsLegalFormalPosition(nullptr));
+}
+
+// Verifies that the formal move is formatted from the move's number as
+// "m<move>". Move 1 is available at (0, 0).
+TEST_F(TierUwapiTest, MoveToFormalMoveFormatsMove) {
+    EXPECT_EQ(Take(tier_uwapi::MoveToFormalMove({0, 0}, 1)), "m1");
+}
+
+// Verifies that the AutoGUI move is formatted from the move's number as
+// "a<move>". Move 1 is available at (0, 0).
+TEST_F(TierUwapiTest, MoveToAutoGuiMoveFormatsMove) {
+    EXPECT_EQ(Take(tier_uwapi::MoveToAutoGuiMove({0, 0}, 1)), "a1");
+}
+
+// Verifies that each adapter taking a tier position reports an illegal
+// position, which breaks its contract, and returns an empty array or a null
+// string. A mock graph represents an illegal position by having no node for
+// it: (0, 1) is in tier 0's range but has no node.
+TEST_F(TierUwapiTest, IllegalPositionIsReported) {
+    EXPECT_NONFATAL_FAILURE(EXPECT_EQ(TierUwapiMovesAt({0, 1}), Moves{}),
+                            "not a legal position");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::TierPositionToFormalPosition({0, 1})),
+                  "(null)"),
+        "not a legal position");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::TierPositionToAutoGuiPosition({0, 1})),
+                  "(null)"),
+        "not a legal position");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::MoveToFormalMove({0, 1}, 0)), "(null)"),
+        "not a legal position");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::MoveToAutoGuiMove({0, 1}, 0)), "(null)"),
+        "not a legal position");
+}
+
+// Verifies that a move that is not available at a tier position, which breaks
+// the move adapters' contract, is reported, and that a null string is
+// returned. (0, 0) only has moves 0 and 1.
+TEST_F(TierUwapiTest, UnavailableMoveIsReported) {
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::MoveToFormalMove({0, 0}, 5)), "(null)"),
+        "not available");
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::MoveToAutoGuiMove({0, 0}, 5)), "(null)"),
+        "not available");
+}
+
+// Verifies that converting a string that is not a legal formal position, which
+// breaks `FormalPositionToTierPosition`'s contract, is reported, and that
+// `kIllegalTierPosition` is returned. "t0p1" would belong to (0, 1), which is
+// illegal and so has no node.
+TEST_F(TierUwapiTest, IllegalFormalPositionIsReported) {
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_uwapi::FormalPositionToTierPosition("t0p1"),
+                  kIllegalTierPosition),
+        "not a legal formal position");
+}
+
+// Verifies that converting a null string, which breaks
+// `FormalPositionToTierPosition`'s contract, is reported, and that
+// `kIllegalTierPosition` is returned instead of crashing.
+TEST_F(TierUwapiTest, FormalPositionToTierPositionRejectsNull) {
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_uwapi::FormalPositionToTierPosition(nullptr),
+                  kIllegalTierPosition),
+        "not a legal formal position");
+}
+
+// Verifies that the empty string is illegal even if a node of a broken graph
+// has an empty formal string.
+TEST(TierUwapiGraphTest, IsLegalFormalPositionRejectsEmptyString) {
+    MockGameGraph graph = TinyTier();
+    // Clear the formal string "t1p0" of (1, 0), which breaks the non-empty rule
+    // documented on `MockNode::formal`. Matching node strings alone would now
+    // accept "".
+    graph.tiers[1].nodes[0].formal = "";
+    MockGraphScope scope(graph);
+
+    EXPECT_FALSE(tier_uwapi::IsLegalFormalPosition(""));
+}
+
+// Verifies that converting the empty string is reported, and that
+// `kIllegalTierPosition` is returned, even if a node of a broken graph has an
+// empty formal string.
+TEST(TierUwapiGraphTest, FormalPositionToTierPositionRejectsEmptyString) {
+    MockGameGraph graph = TinyTier();
+    // Clear the formal string "t1p0" of (1, 0), which breaks the non-empty rule
+    // documented on `MockNode::formal`. Matching node strings alone would now
+    // convert "" to (1, 0).
+    graph.tiers[1].nodes[0].formal = "";
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(tier_uwapi::FormalPositionToTierPosition(""),
+                  kIllegalTierPosition),
+        "not a legal formal position");
+}
+
+// Verifies that asking for a formal position that a broken graph left empty is
+// reported, and that a null string is returned.
+TEST(TierUwapiGraphTest, EmptyFormalPositionIsReported) {
+    MockGameGraph graph = TinyTier();
+    // Clear the formal string "t1p0" of (1, 0), which breaks the non-empty rule
+    // documented on `MockNode::formal`.
+    graph.tiers[1].nodes[0].formal = "";
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::TierPositionToFormalPosition({1, 0})),
+                  "(null)"),
+        "no formal position");
+}
+
+// Verifies that asking for an AutoGUI position that a broken graph left empty
+// is reported, and that a null string is returned.
+TEST(TierUwapiGraphTest, EmptyAutoGuiPositionIsReported) {
+    MockGameGraph graph = TinyTier();
+    // Clear the AutoGUI string "1_1_0" of (1, 0), which breaks the non-empty
+    // rule documented on `MockNode::autogui`.
+    graph.tiers[1].nodes[0].autogui = "";
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(Take(tier_uwapi::TierPositionToAutoGuiPosition({1, 0})),
+                  "(null)"),
+        "no AutoGUI position");
 }
 
 }  // namespace
