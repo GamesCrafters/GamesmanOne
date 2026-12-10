@@ -4,10 +4,12 @@
  * @author Robert Shi (robertyishi@berkeley.edu): prompts and code review
  * @brief Tests for `MockGame` in tests/common/games/mock_game.h.
  *
- * @details Covers the constructor's checks, registration and lifetime, the APIs
- * of the loaded game with either solver, variants, and `SetVariantOption` with
- * its fault injection and call log. The `MockGameTest` fixture finalizes the
- * current game and clears the test games after each test.
+ * @details Covers the constructor's checks, registration and lifetime,
+ * including calls made after the mock is destroyed, the APIs of the loaded game
+ * with either solver, variants, and `SetVariantOption` with its fault
+ * injection, call log, and the printing of logged calls. The `MockGameTest`
+ * fixture finalizes the current game and clears the test games after each
+ * test.
  *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -108,6 +110,19 @@ TEST_F(MockGameTest, WrongNumberOfGraphsIsReported) {
         "needs 1 or 3 graphs, got 2");
 }
 
+// Verifies that an empty list of graphs is reported, and that the mock falls
+// back to an empty graph, one with no tiers, so it can still be loaded.
+TEST_F(MockGameTest, NoGraphsFallsBackToEmptyGraph) {
+    EXPECT_NONFATAL_FAILURE(
+        {
+            MockGame mock(kMockName, std::vector<MockGameGraph>{});
+            mock.Register();
+            EXPECT_NE(GameManagerInitGame(kMockName, nullptr), nullptr);
+            EXPECT_TRUE(ActiveGraph().tiers.empty());
+        },
+        "graphs, got 0");
+}
+
 // Verifies that default selections of the wrong length are reported and
 // replaced with all zeros. There are two options but one default selection.
 TEST_F(MockGameTest, WrongNumberOfDefaultSelectionsIsReported) {
@@ -135,6 +150,21 @@ TEST_F(MockGameTest, OutOfRangeDefaultSelectionIsReported) {
             EXPECT_EQ(mock.selections(), (std::vector<int>{1, 0}));
         },
         "default selection 2 is out of range for option \"b\"");
+}
+
+// Verifies that a negative default selection is reported and replaced with 0,
+// while valid ones are kept. The default selection -1 of option "b" is below
+// its first choice.
+TEST_F(MockGameTest, NegativeDefaultSelectionIsReported) {
+    const std::vector<MockVariantOption> options = {
+        MockVariantOption{"a", {"0", "1"}}, MockVariantOption{"b", {"0", "1"}}};
+    EXPECT_NONFATAL_FAILURE(
+        {
+            // Default graph: its contents do not matter here.
+            MockGame mock(kMockName, {TinyRegular()}, options, {1, -1});
+            EXPECT_EQ(mock.selections(), (std::vector<int>{1, 0}));
+        },
+        "default selection -1 is out of range for option \"b\"");
 }
 
 // Verifies that creating a mock while another one is alive is reported, since
@@ -217,6 +247,34 @@ TEST_F(MockGameTest, DestructorUnregisters) {
     }
 
     EXPECT_EQ(GameManagerInitGame(kMockName, nullptr), nullptr);
+}
+
+// Verifies that each function of the mock's `Game`, called when no mock is
+// alive, reports the call and returns a safe value. A copy of the `Game` keeps
+// the function pointers after the mock is destroyed; a pointer to the mock's
+// own `Game` would dangle.
+TEST_F(MockGameTest, CallWithNoMockAliveIsReported) {
+    Game copy = {};
+    {
+        // Default graph: its contents do not matter here.
+        MockGame mock(kMockName, {TinyRegular()});
+        copy = mock.game();
+    }
+
+    int result = kSuccess;
+    EXPECT_NONFATAL_FAILURE(result = copy.Init(nullptr), "no MockGame alive");
+    EXPECT_EQ(result, kUseBeforeInitializationError);
+
+    EXPECT_NONFATAL_FAILURE(result = copy.SetVariantOption(0, 1),
+                            "no MockGame alive");
+    EXPECT_EQ(result, kUseBeforeInitializationError);
+    const GameVariant *variant = nullptr;
+    EXPECT_NONFATAL_FAILURE(variant = copy.GetCurrentVariant(),
+                            "no MockGame alive");
+    EXPECT_EQ(variant, nullptr);
+
+    EXPECT_NONFATAL_FAILURE(result = copy.Finalize(), "no MockGame alive");
+    EXPECT_EQ(result, kSuccess);
 }
 
 // Verifies that `faults().init_error` makes loading fail, leaving no current
@@ -314,6 +372,21 @@ TEST_F(MockGameTest, UwapiEditTakesEffect) {
 
     ASSERT_NE(game->uwapi->regular->GetRandomLegalPosition, nullptr);
     EXPECT_EQ(game->uwapi->regular->GetRandomLegalPosition(), 7);
+}
+
+// Verifies that removing the regular UWAPI after loading removes it from the
+// loaded game. Tests do this to reach code paths for games without one. The
+// regular mock has a regular UWAPI by default.
+TEST_F(MockGameTest, RegularUwapiRemovalTakesEffect) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockName, {TinyRegular()});
+    mock.Register();
+    const Game *game = GameManagerInitGame(kMockName, nullptr);
+    ASSERT_NE(game, nullptr);
+
+    mock.uwapi().regular = nullptr;
+
+    EXPECT_EQ(game->uwapi->regular, nullptr);
 }
 
 // Replacement `GetTierSize`. No tier of `TinyTier()` has 42 positions, so 42
@@ -438,6 +511,18 @@ TEST_F(MockGameTest, SelectingVariantSwitchesGraph) {
     ASSERT_EQ(mock.game().SetVariantOption(0, 1), kSuccess);
 
     EXPECT_EQ(regular_api::GetInitialPosition(), 7);
+}
+
+// Verifies that selecting a variant while the mock is not loaded activates no
+// graph, so the adapters still can't be used.
+TEST_F(MockGameTest, SelectingVariantWhileNotLoadedActivatesNoGraph) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockName, {TinyRegular()},
+                  {MockVariantOption{"start", {"zero", "seven"}}});
+
+    ASSERT_EQ(mock.game().SetVariantOption(0, 1), kSuccess);
+
+    EXPECT_NONFATAL_FAILURE(ActiveGraph(), "no active MockGraphScope");
 }
 
 // Verifies that a single graph is used for every variant: selecting another
@@ -591,6 +676,26 @@ TEST_F(SetVariantOptionTest, EveryCallIsLogged) {
         {1, 1, kSuccess},
     };
     EXPECT_EQ(mock_.set_variant_option_calls(), expected);
+}
+
+// Verifies that a logged call prints every field, named, as in gtest failure
+// messages. The three values differ, so a field printed in the wrong place is
+// caught.
+TEST(SetVariantOptionCallTest, PrintToShowsEveryField) {
+    EXPECT_EQ(::testing::PrintToString(SetVariantOptionCall{1, 2, 3}),
+              "{option 1, selection 2, result 3}");
+}
+
+// Verifies that calls are equal only when every field is, so a comparison of
+// logged calls catches a wrong option, selection or result. Each unequal call
+// differs from `call` in one field.
+TEST(SetVariantOptionCallTest, EqualityComparesEveryField) {
+    const SetVariantOptionCall call = {1, 2, 3};
+
+    EXPECT_TRUE(call == (SetVariantOptionCall{1, 2, 3}));
+    EXPECT_FALSE(call == (SetVariantOptionCall{9, 2, 3}));
+    EXPECT_FALSE(call == (SetVariantOptionCall{1, 9, 3}));
+    EXPECT_FALSE(call == (SetVariantOptionCall{1, 2, 9}));
 }
 
 }  // namespace

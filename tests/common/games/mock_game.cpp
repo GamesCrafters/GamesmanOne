@@ -120,7 +120,7 @@ MockGame::MockGame(const std::string &name, MockSolver solver,
     if (graphs_.empty()) graphs_.emplace_back();
 
     // The APIs of the solver not chosen stay zeroed.
-    switch (solver) {
+    switch (solver) {  // LCOV_EXCL_BR_LINE: default branch not reachable
         case MockSolver::kRegular:
             regular_solver_api_ =
                 mock_game_api::regular::DefaultRegularSolverApi();
