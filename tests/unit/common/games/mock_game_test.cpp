@@ -5,9 +5,9 @@
  * @brief Tests for `MockGame` in tests/common/games/mock_game.h.
  *
  * @details Covers the constructor's checks, registration and lifetime, the APIs
- * of the loaded game, variants, and `SetVariantOption` with its fault injection
- * and call log. The `MockGameTest` fixture finalizes the current game and
- * clears the test games after each test.
+ * of the loaded game with either solver, variants, and `SetVariantOption` with
+ * its fault injection and call log. The `MockGameTest` fixture finalizes the
+ * current game and clears the test games after each test.
  *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -31,11 +31,13 @@ extern "C" {
 #include "core/data_structures/cstring.h"
 #include "core/game_manager.h"
 #include "core/solvers/regular_solver/regular_solver.h"
+#include "core/solvers/tier_solver/tier_solver.h"
 #include "core/types/game/game.h"
 #include "core/types/game/game_variant.h"
 #include "core/types/gamesman_status.h"
 #include "core/types/uwapi/uwapi.h"
 #include "core/types/uwapi/uwapi_regular.h"
+#include "core/types/uwapi/uwapi_tier.h"
 }
 
 namespace {
@@ -46,12 +48,12 @@ using gamesman_test::MockGame;
 using gamesman_test::MockGameGraph;
 using gamesman_test::MockGraphScope;
 using gamesman_test::MockNode;
+using gamesman_test::MockSolver;
 using gamesman_test::MockVariantOption;
 using gamesman_test::SetVariantOptionCall;
 using gamesman_test::TinyRegular;
+using gamesman_test::TinyTier;
 using gamesman_test::Validate;
-// TODO: add a `tier_api` alias when the Tier Solver API adapters are
-// implemented.
 namespace regular_api = gamesman_test::mock_game_api::regular;
 
 constexpr char kMockName[] = "mock_tiny";
@@ -241,14 +243,15 @@ Position RandomPositionSeven(void) { return 7; }
 
 // Verifies that the loaded game uses the Regular Solver, and that its solver
 // API answers from the graph. `TinyRegular()` has 9 positions, and move 1 at
-// position 0 leads to 2.
+// position 0 leads to 2. The solver is asserted first because `solver_api` is
+// only a `RegularSolverApi` when the solver is the Regular Solver.
 TEST_F(MockGameTest, LoadedSolverApiAnswersFromGraph) {
     MockGame mock(kMockName, {TinyRegular()});
     mock.Register();
     const Game *game = GameManagerInitGame(kMockName, nullptr);
     ASSERT_NE(game, nullptr);
 
-    EXPECT_EQ(game->solver, &kRegularSolver);
+    ASSERT_EQ(game->solver, &kRegularSolver);
     const auto *api = static_cast<const RegularSolverApi *>(game->solver_api);
     EXPECT_EQ(api->GetNumPositions(), 9);
     EXPECT_EQ(api->DoMove(0, 1), 2);
@@ -256,19 +259,16 @@ TEST_F(MockGameTest, LoadedSolverApiAnswersFromGraph) {
 
 // Verifies that the loaded game's regular UWAPI answers from the graph, and
 // that it has no tier UWAPI because the mock is a regular game. In
-// `TinyRegular()`, position 5's formal string is "p5", and move 1 at position 0
-// leads to 2.
+// `TinyRegular()`, position 5's formal string is "p5".
 TEST_F(MockGameTest, LoadedUwapiAnswersFromGraph) {
     MockGame mock(kMockName, {TinyRegular()});
     mock.Register();
     const Game *game = GameManagerInitGame(kMockName, nullptr);
     ASSERT_NE(game, nullptr);
 
-    const UwapiRegular *api = game->uwapi->regular;
-    CString formal = api->PositionToFormalPosition(5);
+    CString formal = game->uwapi->regular->PositionToFormalPosition(5);
     EXPECT_STREQ(formal.str, "p5");
     CStringDestroy(&formal);
-    EXPECT_EQ(api->DoMove(0, 1), 2);
     EXPECT_EQ(game->uwapi->tier, nullptr);
 }
 
@@ -314,6 +314,96 @@ TEST_F(MockGameTest, UwapiEditTakesEffect) {
 
     ASSERT_NE(game->uwapi->regular->GetRandomLegalPosition, nullptr);
     EXPECT_EQ(game->uwapi->regular->GetRandomLegalPosition(), 7);
+}
+
+// Replacement `GetTierSize`. No tier of `TinyTier()` has 42 positions, so 42
+// can only come from this function.
+int64_t FortyTwoPositionsInTier(Tier tier) {
+    (void)tier;
+    return 42;
+}
+
+// Replacement `GetRandomLegalTierPosition`. The mock has no default for it.
+// The tier and the position differ, so swapping them is caught.
+TierPosition RandomTierPositionOneTwo(void) { return {1, 2}; }
+
+// Verifies that a mock loaded with the Tier Solver uses it, and that its
+// solver API answers from the graph. In `TinyTier()`, tier 1 has 3 positions,
+// and move 1 at (1, 0) leads to (2, 0). The solver is asserted first because
+// `solver_api` is only a `TierSolverApi` when the solver is the Tier Solver.
+TEST_F(MockGameTest, LoadedTierSolverApiAnswersFromGraph) {
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.Register();
+    const Game *game = GameManagerInitGame(kMockName, nullptr);
+    ASSERT_NE(game, nullptr);
+
+    ASSERT_EQ(game->solver, &kTierSolver);
+    const auto *api = static_cast<const TierSolverApi *>(game->solver_api);
+    EXPECT_EQ(api->GetTierSize(1), 3);
+    const TierPosition child = api->DoMove({1, 0}, 1);
+    EXPECT_EQ(child.tier, 2);
+    EXPECT_EQ(child.position, 0);
+}
+
+// Verifies that a mock loaded with the Tier Solver has a tier UWAPI that
+// answers from the graph, and no regular UWAPI. In `TinyTier()`, (2, 1)'s
+// formal string is "t2p1".
+TEST_F(MockGameTest, LoadedTierUwapiAnswersFromGraph) {
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.Register();
+    const Game *game = GameManagerInitGame(kMockName, nullptr);
+    ASSERT_NE(game, nullptr);
+
+    CString formal = game->uwapi->tier->TierPositionToFormalPosition({2, 1});
+    EXPECT_STREQ(formal.str, "t2p1");
+    CStringDestroy(&formal);
+    EXPECT_EQ(game->uwapi->regular, nullptr);
+}
+
+// Verifies that a mock loaded with the Tier Solver has a tier UWAPI without the
+// optional functions. Tests rely on this to reach code paths for games that
+// don't implement them.
+TEST_F(MockGameTest, LoadedTierUwapiHasNoOptionalFunctions) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.Register();
+    const Game *game = GameManagerInitGame(kMockName, nullptr);
+    ASSERT_NE(game, nullptr);
+
+    EXPECT_EQ(game->uwapi->tier->GeneratePartmoves, nullptr);
+    EXPECT_EQ(game->uwapi->tier->GetRandomLegalTierPosition, nullptr);
+}
+
+// Verifies that replacing a Tier Solver API function after loading changes what
+// the loaded game calls.
+TEST_F(MockGameTest, TierSolverApiEditTakesEffect) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.Register();
+    const Game *game = GameManagerInitGame(kMockName, nullptr);
+    ASSERT_NE(game, nullptr);
+
+    mock.tier_solver_api().GetTierSize = &FortyTwoPositionsInTier;
+
+    const auto *api = static_cast<const TierSolverApi *>(game->solver_api);
+    EXPECT_EQ(api->GetTierSize(1), 42);
+}
+
+// Verifies that adding a tier UWAPI function after loading changes what the
+// loaded game calls.
+TEST_F(MockGameTest, TierUwapiEditTakesEffect) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.Register();
+    const Game *game = GameManagerInitGame(kMockName, nullptr);
+    ASSERT_NE(game, nullptr);
+
+    mock.uwapi_tier().GetRandomLegalTierPosition = &RandomTierPositionOneTwo;
+
+    ASSERT_NE(game->uwapi->tier->GetRandomLegalTierPosition, nullptr);
+    const TierPosition random = game->uwapi->tier->GetRandomLegalTierPosition();
+    EXPECT_EQ(random.tier, 1);
+    EXPECT_EQ(random.position, 2);
 }
 
 // ---------------------------------- Variants ---------------------------------

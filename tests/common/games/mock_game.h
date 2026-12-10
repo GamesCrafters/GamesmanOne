@@ -8,9 +8,10 @@
  * object. After `Register()`, code under test can load it by name with
  * `GameManagerInitGame`, exactly like a real game. Tests customize behavior in
  * three ways:
- *   - by editing `game()`, `regular_solver_api()`, `uwapi()`, or
- *     `uwapi_regular()` before the game is initialized, for example to remove
- *     a function;
+ *   - by editing `game()`, `uwapi()`, or the solver API and UWAPI of the
+ *     chosen solver (`regular_solver_api()` and `uwapi_regular()`, or
+ *     `tier_solver_api()` and `uwapi_tier()`) before the game is initialized,
+ *     for example to remove a function;
  *   - by setting `faults()`, which covers failures that a function pointer
  *     swap cannot express on its own;
  *   - by giving each variant its own graph.
@@ -41,11 +42,13 @@
 
 extern "C" {
 #include "core/solvers/regular_solver/regular_solver.h"
+#include "core/solvers/tier_solver/tier_solver.h"
 #include "core/types/game/game.h"
 #include "core/types/game/game_variant.h"
 #include "core/types/gamesman_status.h"
 #include "core/types/uwapi/uwapi.h"
 #include "core/types/uwapi/uwapi_regular.h"
+#include "core/types/uwapi/uwapi_tier.h"
 }
 
 namespace gamesman_test {
@@ -93,17 +96,37 @@ struct SetVariantOptionCall {
  */
 void PrintTo(const SetVariantOptionCall &call, std::ostream *os);
 
+/** @brief Solver that a mock game is solved with. */
+enum class MockSolver {
+    /**
+     * The Regular Solver, with the adapters in `mock_game_api::regular`. The
+     * graphs must only use `kMockRegularTier`.
+     */
+    kRegular,
+
+    /** The Tier Solver, with the adapters in `mock_game_api::tier`. */
+    kTier,
+};
+
 /** @brief Mock game backed by `MockGameGraph`s. */
 class MockGame {
    public:
     /**
-     * @brief Creates a mock regular game.
+     * @brief Creates a mock game solved with `solver`.
      *
-     * @details The game uses the Regular Solver with
-     * `mock_game_api::regular::DefaultRegularSolverApi()`, and a UWAPI whose
-     * `regular` member is
-     * `mock_game_api::regular::uwapi::DefaultUwapiRegular()`. It has no
-     * gameplay API, since nothing that uses mocks needs one yet.
+     * @details With `MockSolver::kRegular`, the game uses the Regular Solver
+     * with `mock_game_api::regular::DefaultRegularSolverApi()`, and a UWAPI
+     * whose `regular` member is
+     * `mock_game_api::regular::uwapi::DefaultUwapiRegular()` and whose `tier`
+     * member is `NULL`.
+     *
+     * With `MockSolver::kTier`, the game uses the Tier Solver with
+     * `mock_game_api::tier::DefaultTierSolverApi()`, and a UWAPI whose `tier`
+     * member is `mock_game_api::tier::uwapi::DefaultUwapiTier()` and whose
+     * `regular` member is `NULL`.
+     *
+     * The game has no gameplay API, since nothing that uses mocks needs one
+     * yet.
      *
      * The graphs are deliberately not checked with `Validate`, so that a test
      * can pass a broken graph, for example one with a move to an illegal
@@ -115,6 +138,7 @@ class MockGame {
      * @param[in] name Internal name of the game. By convention it starts with
      * `mock_`, and it must fit in `Game::name` (defined in
      * src/core/types/game/game.h).
+     * @param[in] solver Solver that the game is solved with.
      * @param[in] variant_graphs Graph of each variant. Pass one of:
      *
      *   - exactly 1 graph, `{g}`, to use `g` for every variant;
@@ -134,6 +158,18 @@ class MockGame {
      * use a non-zero default to tell "kept the default" apart from "reset to
      * variant 0". If empty, every option defaults to selection 0. Otherwise it
      * must have one valid selection per option.
+     */
+    MockGame(const std::string &name, MockSolver solver,
+             std::vector<MockGameGraph> variant_graphs,
+             std::vector<MockVariantOption> options = {},
+             std::vector<int> default_selections = {});
+
+    /**
+     * @brief Creates a mock regular game.
+     *
+     * @details Same as the constructor above with `MockSolver::kRegular`.
+     *
+     * @pre No other `MockGame` is alive.
      */
     MockGame(const std::string &name, std::vector<MockGameGraph> variant_graphs,
              std::vector<MockVariantOption> options = {},
@@ -163,30 +199,56 @@ class MockGame {
     Game &game() { return game_; }
 
     /**
-     * @brief Returns the solver API that `game().solver_api` points to.
+     * @brief Returns the Regular Solver API that `game().solver_api` points to
+     * with `MockSolver::kRegular`.
+     *
+     * @details With `MockSolver::kTier`, it is zeroed and unused.
      *
      * @return Mutable reference. Changes take effect immediately.
      */
     RegularSolverApi &regular_solver_api() { return regular_solver_api_; }
 
     /**
+     * @brief Returns the Tier Solver API that `game().solver_api` points to
+     * with `MockSolver::kTier`.
+     *
+     * @details With `MockSolver::kRegular`, it is zeroed and unused.
+     *
+     * @return Mutable reference. Changes take effect immediately.
+     */
+    TierSolverApi &tier_solver_api() { return tier_solver_api_; }
+
+    /**
      * @brief Returns the UWAPI that `game().uwapi` points to.
      *
-     * @details Its `regular` member points to `uwapi_regular()` and its `tier`
-     * member is `NULL`.
+     * @details With `MockSolver::kRegular`, its `regular` member points to
+     * `uwapi_regular()` and its `tier` member is `NULL`. With
+     * `MockSolver::kTier`, its `tier` member points to `uwapi_tier()` and its
+     * `regular` member is `NULL`.
      *
      * @return Mutable reference. Changes take effect immediately.
      */
     Uwapi &uwapi() { return uwapi_; }
 
     /**
-     * @brief Returns the regular UWAPI that `uwapi().regular` points to.
+     * @brief Returns the regular UWAPI that `uwapi().regular` points to with
+     * `MockSolver::kRegular`.
+     *
+     * @details With `MockSolver::kTier`, it is zeroed and unused.
      *
      * @return Mutable reference. Changes take effect immediately.
      */
     UwapiRegular &uwapi_regular() { return uwapi_regular_; }
 
-    // TODO: add `uwapi_tier()` when the tier UWAPI adapters are implemented.
+    /**
+     * @brief Returns the tier UWAPI that `uwapi().tier` points to with
+     * `MockSolver::kTier`.
+     *
+     * @details With `MockSolver::kRegular`, it is zeroed and unused.
+     *
+     * @return Mutable reference. Changes take effect immediately.
+     */
+    UwapiTier &uwapi_tier() { return uwapi_tier_; }
 
     /**
      * @brief Returns the failures to inject.
@@ -236,7 +298,9 @@ class MockGame {
 
     Game game_ = {};
     RegularSolverApi regular_solver_api_ = {};
+    TierSolverApi tier_solver_api_ = {};
     UwapiRegular uwapi_regular_ = {};
+    UwapiTier uwapi_tier_ = {};
     Uwapi uwapi_ = {};
     MockGameFaults faults_;
     std::vector<SetVariantOptionCall> calls_;

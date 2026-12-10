@@ -40,6 +40,13 @@ MockGame::MockGame(const std::string &name,
                    std::vector<MockGameGraph> variant_graphs,
                    std::vector<MockVariantOption> options,
                    std::vector<int> default_selections)
+    : MockGame(name, MockSolver::kRegular, std::move(variant_graphs),
+               std::move(options), std::move(default_selections)) {}
+
+MockGame::MockGame(const std::string &name, MockSolver solver,
+                   std::vector<MockGameGraph> variant_graphs,
+                   std::vector<MockVariantOption> options,
+                   std::vector<int> default_selections)
     : graphs_(std::move(variant_graphs)),
       options_(std::move(options)),
       default_selections_(std::move(default_selections)) {
@@ -112,14 +119,28 @@ MockGame::MockGame(const std::string &name,
     }
     if (graphs_.empty()) graphs_.emplace_back();
 
-    // TODO: let tests choose the Tier Solver when its mock API is implemented.
-    regular_solver_api_ = mock_game_api::regular::DefaultRegularSolverApi();
-    game_.solver = &kRegularSolver;
-    game_.solver_api = &regular_solver_api_;
+    // The APIs of the solver not chosen stay zeroed.
+    switch (solver) {
+        case MockSolver::kRegular:
+            regular_solver_api_ =
+                mock_game_api::regular::DefaultRegularSolverApi();
+            game_.solver = &kRegularSolver;
+            game_.solver_api = &regular_solver_api_;
+            uwapi_regular_ =
+                mock_game_api::regular::uwapi::DefaultUwapiRegular();
+            uwapi_.regular = &uwapi_regular_;
+            uwapi_.tier = nullptr;
+            break;
+        case MockSolver::kTier:
+            tier_solver_api_ = mock_game_api::tier::DefaultTierSolverApi();
+            game_.solver = &kTierSolver;
+            game_.solver_api = &tier_solver_api_;
+            uwapi_tier_ = mock_game_api::tier::uwapi::DefaultUwapiTier();
+            uwapi_.regular = nullptr;
+            uwapi_.tier = &uwapi_tier_;
+            break;
+    }
     game_.gameplay_api = nullptr;  // Add when a test needs it.
-    uwapi_regular_ = mock_game_api::regular::uwapi::DefaultUwapiRegular();
-    uwapi_.regular = &uwapi_regular_;
-    uwapi_.tier = nullptr;
     game_.uwapi = &uwapi_;
     game_.Init = &MockGame::Init;
     game_.Finalize = &MockGame::Finalize;
