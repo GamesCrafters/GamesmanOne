@@ -49,7 +49,9 @@ static void *GenerateAnalyzeOptions(bool force, int verbose, size_t memlimit) {
         options->verbose = verbose;
         options->memlimit = memlimit;
         return (void *)options;
+        // LCOV_EXCL_BR_START: last possible case unless there's a bug
     } else if (game->solver == &kTierSolver) {
+        // LCOV_EXCL_STOP
         TierSolverAnalyzeOptions *options =
             (TierSolverAnalyzeOptions *)SafeMalloc(
                 sizeof(TierSolverAnalyzeOptions));
@@ -59,8 +61,10 @@ static void *GenerateAnalyzeOptions(bool force, int verbose, size_t memlimit) {
         return (void *)options;
     }
 
+    // LCOV_EXCL_START: unreachable in normal execution
     NotReached("GenerateAnalyzeOptions: no valid solver found");
     return NULL;
+    // LCOV_EXCL_STOP
 }
 
 int HeadlessAnalyze(ReadOnlyString game_name, int variant_id,
