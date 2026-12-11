@@ -326,8 +326,9 @@ TEST(RegularApiGraphTest, GetInitialPositionReturnsInitial) {
     EXPECT_EQ(regular_api::GetInitialPosition(), 7);
 }
 
-// Verifies that a graph without the regular tier is reported when its size is
-// asked for, and that 0 is returned.
+// Verifies that a graph without the regular tier is reported by the adapters
+// that read the tier's size, and that safe values are returned. The missing
+// tier counts as size 0, so position 0 is out of range.
 TEST(RegularApiGraphTest, MissingRegularTierIsReported) {
     // An empty graph: it has no tiers, but its initial position is in tier 0,
     // so it is not rejected for using another tier.
@@ -336,6 +337,8 @@ TEST(RegularApiGraphTest, MissingRegularTierIsReported) {
 
     EXPECT_NONFATAL_FAILURE(EXPECT_EQ(regular_api::GetNumPositions(), 0),
                             "no regular tier");
+    EXPECT_NONFATAL_FAILURE(EXPECT_FALSE(regular_api::IsLegalPosition(0)),
+                            "out of range [0, 0)");
 }
 
 // Verifies that every adapter reports a graph with a tier other than the
@@ -605,6 +608,31 @@ TEST(RegularUwapiGraphTest, EmptyAutoGuiPositionIsReported) {
     EXPECT_NONFATAL_FAILURE(
         EXPECT_EQ(Take(regular_uwapi::PositionToAutoGuiPosition(1)), "(null)"),
         "no AutoGUI position");
+}
+
+// Verifies that no formal position is legal in a graph without the regular
+// tier.
+TEST(RegularUwapiGraphTest, IsLegalFormalPositionWithoutRegularTierIsFalse) {
+    // An empty graph: it has no tiers, but its initial position is in tier 0,
+    // so it is not rejected for using another tier.
+    const MockGameGraph graph{};
+    MockGraphScope scope(graph);
+
+    EXPECT_FALSE(regular_uwapi::IsLegalFormalPosition("p0"));
+}
+
+// Verifies that converting a formal position in a graph without the regular
+// tier is reported, and that -1 is returned.
+TEST(RegularUwapiGraphTest,
+     FormalPositionToPositionWithoutRegularTierIsReported) {
+    // An empty graph: it has no tiers, but its initial position is in tier 0,
+    // so it is not rejected for using another tier.
+    const MockGameGraph graph{};
+    MockGraphScope scope(graph);
+
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EQ(regular_uwapi::FormalPositionToPosition("p0"), -1),
+        "not a legal formal position");
 }
 
 // Verifies that every UWAPI adapter reports a graph with a tier other than the
