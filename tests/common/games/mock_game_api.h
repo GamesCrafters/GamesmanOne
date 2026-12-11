@@ -336,14 +336,17 @@ UwapiTier DefaultUwapiTier(void);
  * @brief Default Regular Solver API adapters that read the active graph.
  *
  * @details The Regular Solver API has no tiers, so the active graph must only
- * use `kMockRegularTier`. Otherwise, each call records a gtest failure.
+ * use `kMockRegularTier`. Otherwise, each call records a gtest failure. A graph
+ * with no tiers at all, such as an empty `MockGameGraph`, passes this check:
+ * it has no positions.
  */
 namespace mock_game_api::regular {
 
 /**
  * @brief Returns the size of `kMockRegularTier`.
  *
- * @return Number of position hashes in the only tier of the active graph.
+ * @return Number of position hashes in the only tier of the active graph. If
+ * the graph has no `kMockRegularTier`, records a gtest failure and returns 0.
  */
 int64_t GetNumPositions(void);
 
@@ -388,7 +391,9 @@ Position DoMove(Position position, Move move);
  * `kMockRegularTier`.
  *
  * @details Reports a failure if `position` is outside
- * `[0, GetNumPositions())`, which the Regular Solver API leaves undefined.
+ * `[0, GetNumPositions())`, which the Regular Solver API leaves undefined. A
+ * graph without `kMockRegularTier` counts as size 0, so every position is
+ * reported.
  *
  * @param[in] position Position hash in `[0, GetNumPositions())`.
  *
@@ -468,7 +473,9 @@ bool IsLegalFormalPosition(ReadOnlyString formal_position);
  * @param[in] formal_position String for which `IsLegalFormalPosition` returns
  * `true`.
  *
- * @return The position hash.
+ * @return The position hash. If `formal_position` is not legal, records a
+ * gtest failure and returns -1. In a graph without `kMockRegularTier`, no
+ * string is legal.
  */
 Position FormalPositionToPosition(ReadOnlyString formal_position);
 
