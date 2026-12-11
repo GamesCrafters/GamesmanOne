@@ -33,20 +33,22 @@
 #include "core/types/base.h"
 
 /**
- * @brief Analyzes the variant VARIANT_ID of game GAME_NAME.
+ * @brief Analyzes a game variant using its solver database.
  *
- * @param game_name Name of the game internal to GAMESMAN.
- * @param variant_id Variant index of the game. The default variant will be
- * analyzed instead set to a negative value.
- * @param data_path Path to the `data` directory. The default data path will be
- * used if set to NULL.
- * @param force If true, the system will force re-analyze the given game
- * regardless of the current analysis status.
- * @param verbose May take values 0, 1, or 2. If set to 0, no output will be
- * produced to stdout. Set to 1 for default output level. Set to 2 for more
- * detailed output.
- * @param memlimit Approximate heap memory limit in bytes.
- * @return 0 on success, non-zero error code otherwise.
+ * @note The tier solver skips legacy read-only databases and returns
+ * `kSuccess`. It can also return `kSuccess` after reporting individual
+ * tier failures.
+ *
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value for the default.
+ * @param[in] data_path Path to the data directory, or `NULL` to use `data`.
+ * @param[in] force Set to `true` to recompute existing analysis results.
+ * @param[in] verbose Analysis output level. Use 0 to suppress normal output,
+ * 1 for standard output, or 2 for extra detail where supported.
+ * @param[in] memlimit Analysis memory budget in bytes. Use 0 for the default
+ * budget of approximately 90% of physical memory.
+ *
+ * @return `kSuccess` on success, or an initialization or analysis error code.
  */
 int HeadlessAnalyze(ReadOnlyString game_name, int variant_id,
                     ReadOnlyString data_path, bool force, int verbose,
