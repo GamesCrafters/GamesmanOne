@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Position querying functionality of headless mode.
- * @version 1.1.1
- * @date 2024-12-22
+ * @brief Headless position queries and position generation.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -30,41 +28,48 @@
 #include "core/types/base.h"
 
 /**
- * @brief Prints out a detailed position response for the given FORMAL_POSITION
- * of game GAME_NAME, variant index VARIANT_ID in the UWAPI json format to
- * stdout.
+ * @brief Prints a UWAPI position response as JSON to `stdout`.
  *
- * @param game_name Name of the game used internally by GAMESMAN.
- * @param variant_id Index of the variant to load. If negative, the default
- * variant will be loaded.
- * @param data_path Path to the "data" directory. The default path will be used
- * if set to NULL.
- * @param formal_position Formal position string to query.
- * @return 0 on success, non-zero error code otherwise.
+ * @details The response includes the formal and AutoGUI position strings,
+ * solver value and remoteness, moves with their resulting positions, and any
+ * part-move edges.
+ *
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value for the default.
+ * @param[in] data_path Path to the data directory, or `NULL` to use `data`.
+ * @param[in] formal_position Formal position string to query.
+ *
+ * @return `kSuccess` on success, `kIllegalGamePositionError` if the game
+ * rejects `formal_position`, or another initialization or query error code.
  */
 int HeadlessQuery(ReadOnlyString game_name, int variant_id,
                   ReadOnlyString data_path, ReadOnlyString formal_position);
 
 /**
- * @brief Prints out a start position response for game of name GAME_NAME and
- * variant index VARIANT_ID.
+ * @brief Prints the initial position in formal and AutoGUI formats as JSON to
+ * `stdout`.
  *
- * @param game_name Name of the game used internally by GAMESMAN.
- * @param variant_id Index of the variant to load. If negative, the default
- * variant will be loaded.
- * @return 0 on success, non-zero error code otherwise.
+ * @note Initializes the solver with the default data path, `data`.
+ *
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value for the default.
+ *
+ * @return `kSuccess` on success, or an initialization or position error code.
  */
 int HeadlessGetStart(ReadOnlyString game_name, int variant_id);
 
 /**
- * @brief Prints out a random position response for game of name GAME_NAME and
- * variant index VARIANT_ID, if implemented. Prints out an error response and
- * returns kNotImplementedError otherwise.
+ * @brief Prints a random legal position in formal and AutoGUI formats as JSON
+ * to `stdout`.
  *
- * @param game_name Name of the game used internally by GAMESMAN.
- * @param variant_id Index of the variant to load. If negative, the default
- * variant will be loaded.
- * @return 0 on success, non-zero error code otherwise.
+ * @note Initializes the solver with the default data path, `data`.
+ *
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value for the default.
+ *
+ * @return `kSuccess` on success or an error code. If the game lacks random
+ * position generation, prints a diagnostic to `stderr` and returns
+ * `kNotImplementedError`.
  */
 int HeadlessGetRandom(ReadOnlyString game_name, int variant_id);
 

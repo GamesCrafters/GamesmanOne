@@ -3,10 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief The Game Manager Module which handles game initialization and
- * finalization.
- * @version 1.2.0
- * @date 2025-05-11
+ * @brief Implementation of the Game Manager module.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -40,6 +37,7 @@
 #include "games/game_list.h"
 
 static const Game *current_game;
+static const Game *const *test_games;
 
 // -----------------------------------------------------------------------------
 
@@ -49,37 +47,62 @@ const Game *const *GameManagerGetAllGames(void) {
 
 int GameManagerNumGames(void) { return GameListGetNumGames(); }
 
-const Game *GameManagerInitGame(ReadOnlyString game_name, void *aux) {
-    const Game *const *all_games = GameListGetAllGames();
-    for (int i = 0; all_games[i] != NULL; ++i) {
-        if (strcmp(game_name, all_games[i]->name) == 0) {
-            return GameManagerInitGameIndex(i, aux);
+void GameManagerSetTestGames(const Game *const *games) { test_games = games; }
+
+// Initializes `game` and makes it the current game on success.
+static const Game *InitGame(const Game *game, void *aux) {
+    int error = game->Init(aux);
+    if (error != kSuccess) {
+        fprintf(stderr,
+                "GameManagerInitGame: failed to initialize game [%s], "
+                "code %d.\n",
+                game->name, error);
+        return NULL;
+    }
+
+    return current_game = game;
+}
+
+// Returns the game named `game_name` in the `NULL`-terminated array `games`, or
+// `NULL` if `games` is `NULL` or contains no such game.
+static const Game *FindGame(const Game *const *games,
+                            ReadOnlyString game_name) {
+    if (!games) {
+        return NULL;
+    }
+
+    for (int i = 0; games[i]; ++i) {
+        if (strcmp(game_name, games[i]->name) == 0) {
+            return games[i];
         }
     }
 
     return NULL;
 }
 
-const Game *GameManagerInitGameIndex(int index, void *aux) {
-    assert(index >= 0 && index < GameManagerNumGames());
-    const Game *const *all_games = GameListGetAllGames();
-    int error = all_games[index]->Init(aux);
-    if (error != kSuccess) {
-        fprintf(stderr,
-                "GameManagerInitGameIndex: failed to initialize game [%s], "
-                "code %d.\n",
-                all_games[index]->name, error);
+const Game *GameManagerInitGame(ReadOnlyString game_name, void *aux) {
+    // Real games take precedence over test games with the same name.
+    const Game *game = FindGame(GameListGetAllGames(), game_name);
+    if (!game) {
+        game = FindGame(test_games, game_name);
+    }
+    if (!game) {
         return NULL;
     }
 
-    return current_game = all_games[index];
+    return InitGame(game, aux);
+}
+
+const Game *GameManagerInitGameIndex(int index, void *aux) {
+    assert(index >= 0 && index < GameManagerNumGames());
+    return InitGame(GameListGetAllGames()[index], aux);
 }
 
 const Game *GameManagerGetCurrentGame(void) { return current_game; }
 
 int GameManagerGetNumVariants(void) {
     const GameVariant *variant = NULL;
-    if (current_game->GetCurrentVariant != NULL) {
+    if (current_game->GetCurrentVariant) {
         variant = current_game->GetCurrentVariant();
     }
 
@@ -90,16 +113,36 @@ int GameManagerCurrentGameSupportsMpi(void) {
     return current_game->solver->supports_mpi;
 }
 
+// Applies `selections` to options [0, `count`) of the current game in order.
+// Returns `kSuccess` if all calls succeed, or the first error code otherwise.
+static int ApplySelections(const Int64Array *selections, int count) {
+    for (int i = 0; i < count; ++i) {
+        int selection = (int)selections->array[i];
+        int error = current_game->SetVariantOption(i, selection);
+        if (error != kSuccess) {
+            fprintf(stderr,
+                    "GameManagerSetVariant: failed to make selection %d to "
+                    "option %d of game %s\n",
+                    selection, i, current_game->name);
+            return error;
+        }
+    }
+
+    return kSuccess;
+}
+
 int GameManagerSetVariant(int variant_id) {
     const GameVariant *variant = NULL;
-    if (current_game->GetCurrentVariant != NULL) {
+    if (current_game->GetCurrentVariant) {
         variant = current_game->GetCurrentVariant();
     }
 
-    if (variant == NULL) {
-        // If variants are not implemented, 0 is the only valid default variant
-        // id.
-        if (variant_id == 0) return kSuccess;
+    // If variants are not implemented or there are no options, 0 is the only
+    // valid variant id.
+    if (!variant || variant->options[0].num_choices <= 0) {
+        if (variant_id == 0) {
+            return kSuccess;
+        }
         fprintf(stderr,
                 "GameManagerSetVariant: game [%s] has no variant [%d] (only "
                 "variant 0 is available)\n",
@@ -107,10 +150,7 @@ int GameManagerSetVariant(int variant_id) {
         return kIllegalGameVariantError;
     }
 
-    int num_variants = 1;
-    for (int i = 0; variant->options[i].num_choices > 0; ++i) {
-        num_variants *= variant->options[i].num_choices;
-    }
+    int num_variants = GameVariantGetNumVariants(variant);
     if (variant_id >= num_variants || variant_id < 0) {
         fprintf(stderr,
                 "GameManagerSetVariant: game [%s] has no variant [%d] (only "
@@ -119,26 +159,43 @@ int GameManagerSetVariant(int variant_id) {
         return kIllegalGameVariantError;
     }
 
-    Int64Array selections = VariantIndexToSelections(variant_id, variant);
-    if (selections.array == NULL) return kMallocFailureError;
+    // Save the current selections before modifying anything so that they can
+    // be restored if any of the new selections fails to apply.
+    int old_variant_id = GameVariantToIndex(variant);
+    Int64Array old_selections =
+        VariantIndexToSelections(old_variant_id, variant);
+    if (!old_selections.array) {
+        return kMallocFailureError;
+    }
 
-    for (int i = 0; i < (int)selections.size; ++i) {
-        int selection = (int)selections.array[i];
-        int error = current_game->SetVariantOption(i, selection);
-        if (error != 0) {
+    Int64Array new_selections = VariantIndexToSelections(variant_id, variant);
+    if (!new_selections.array) {
+        Int64ArrayDestroy(&old_selections);
+        return kMallocFailureError;
+    }
+
+    int num_options = (int)new_selections.size;
+    int error = ApplySelections(&new_selections, num_options);
+    if (error != kSuccess) {
+        // Restore every option, including the one that failed, in case the
+        // failed call partially modified the game state.
+        if (ApplySelections(&old_selections, num_options) != kSuccess) {
             fprintf(stderr,
-                    "GameManagerSetVariant: failed to make selection %d to "
-                    "option %d of game %s\n",
-                    selection, i, current_game->name);
-            return error;
+                    "GameManagerSetVariant: failed to restore variant [%d] of "
+                    "game %s\n",
+                    old_variant_id, current_game->name);
         }
     }
-    Int64ArrayDestroy(&selections);
 
-    return kSuccess;
+    Int64ArrayDestroy(&new_selections);
+    Int64ArrayDestroy(&old_selections);
+
+    return error;
 }
 
 void GameManagerFinalize(void) {
-    current_game->Finalize();
-    current_game = NULL;
+    if (current_game) {
+        current_game->Finalize();
+        current_game = NULL;
+    }
 }

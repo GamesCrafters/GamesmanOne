@@ -99,9 +99,12 @@ typedef struct TierSolverApi {
      * tiers, including ones that are not canonical if tier symmetry removal is
      * implemented, will be returned.
      *
-     * @details A child tier is a tier that has at least one position that can
-     * be reached by performing a single move from a position within its parent
-     * tier.
+     * @details A child tier is a tier other than \p tier that has at least one
+     * position that can be reached by performing a single move from a position
+     * within \p tier . The tier itself is never included, even if some moves
+     * stay within it, as they commonly do in loopy games. The child tiers
+     * therefore define the tier graph of the game, which must be a directed
+     * acyclic graph.
      *
      * @note The current version of the Tier Solver does not support generating
      * more than \c kTierSolverNumChildTiersMax child tiers.
@@ -111,8 +114,9 @@ typedef struct TierSolverApi {
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.
      */
-    int (*GetChildTiers)(Tier tier,
-                         Tier child_tiers[static kTierSolverNumChildTiersMax]);
+    int (*GetChildTiers)(
+        Tier tier,
+        Tier child_tiers[ARRAY_PARAM_STATIC kTierSolverNumChildTiersMax]);
 
     /////////////////////////////////////////////////////////////
     /// Position Graph Construction Base Functions (Required) ///
@@ -180,7 +184,7 @@ typedef struct TierSolverApi {
      * function is not implemented.
      */
     int (*GenerateMoves)(TierPosition tier_position,
-                         Move moves[static kTierSolverNumMovesMax]);
+                         Move moves[ARRAY_PARAM_STATIC kTierSolverNumMovesMax]);
 
     /**
      * @brief Returns the resulting tier position after performing the given
@@ -219,9 +223,10 @@ typedef struct TierSolverApi {
      * safe to be passed as parameters to other API functions such as
      * \c TierSolverApi::GenerateMoves and \c TierSolverApi::DoMove .
      *
-     * @note Assumes \p tier_position.position is between 0 and
-     * GetTierSize(tier_position.tier) - 1. Passing an out-of-bounds position
-     * results in undefined behavior.
+     * @note Assumes \p tier_position.tier is reachable from the initial tier
+     * in the tier graph, and that \p tier_position.position is between 0 and
+     * GetTierSize(tier_position.tier) - 1. Passing an unreachable tier or an
+     * out-of-bounds position results in undefined behavior.
      *
      * @note This function is REQUIRED. The solver system will panic if this
      * function is not implemented.
@@ -358,7 +363,8 @@ typedef struct TierSolverApi {
      */
     int (*GetCanonicalChildPositions)(
         TierPosition tier_position,
-        TierPosition children[static kTierSolverNumChildPositionsMax]);
+        TierPosition
+            children[ARRAY_PARAM_STATIC kTierSolverNumChildPositionsMax]);
 
     /**
      * @brief Stores all unique canonical parent positions of \p child that
@@ -378,8 +384,14 @@ typedef struct TierSolverApi {
      *
      * @note Assumes \p parent_tier is a valid tier and \p child is a valid tier
      * position. Passing an invalid \p child , an invalid \p parent_tier , or a
-     * \p parent_tier that is not actually a parent of the given \p child
-     * results in undefined behavior.
+     * \p parent_tier that is neither a parent of \c child.tier in the tier
+     * graph nor \c child.tier itself results in undefined behavior.
+     *
+     * @note \c child.tier itself is always a valid \p parent_tier , even though
+     * the tier graph excludes it (see \c TierSolverApi::GetChildTiers ). Unless
+     * a tier is of type \c kTierTypeImmediateTransition , it is assumed to have
+     * moves within itself, so the solver may ask for parents within the
+     * child's own tier. The result is empty if no such parents exist.
      *
      * @note To simplify game implementation, this function is allowed to
      * generate illegal/primitive parent positions. It is therefore the caller's
@@ -397,7 +409,7 @@ typedef struct TierSolverApi {
      */
     int (*GetCanonicalParentPositions)(
         TierPosition child, Tier parent_tier,
-        Position parents[static kTierSolverNumParentPositionsMax]);
+        Position parents[ARRAY_PARAM_STATIC kTierSolverNumParentPositionsMax]);
 
     /**
      * @brief Returns the number of unique positions that are symmetric to \p
@@ -450,7 +462,8 @@ typedef struct TierSolverApi {
      * @return \c kSuccess on success, or
      * @return non-zero error code on failure.
      */
-    int (*GetTierName)(Tier tier, char name[static kDbFileNameLengthMax + 1]);
+    int (*GetTierName)(Tier tier,
+                       char name[ARRAY_PARAM_STATIC kDbFileNameLengthMax + 1]);
 
     /**
      * @brief Maximum length of a position string not including the
@@ -526,9 +539,22 @@ typedef struct TierSolverAnalyzeOptions {
 
 /** @brief Test options for the Tier Solver. */
 typedef struct TierSolverTestOptions {
-    long seed;         /**< Seed for PRNG for random testing. */
-    int64_t test_size; /**< Number of random positions to test in each tier. */
-    int verbose;       /**< Level of details to output. */
+    /**
+     * Seed for PRNG for random testing.
+     */
+    long seed;
+
+    /**
+     * Maximum number of positions to test in each tier. If a tier has no more
+     * positions than this, all of them are tested. Otherwise, this many
+     * distinct positions are chosen at random, spread evenly over the tier.
+     */
+    int64_t test_size;
+
+    /**
+     * Level of details to output.
+     */
+    int verbose;
 } TierSolverTestOptions;
 
 /** @brief Solve status of a tier. */

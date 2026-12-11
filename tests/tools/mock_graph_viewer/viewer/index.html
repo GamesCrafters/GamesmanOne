@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock game graph</title>
+<style>
+/*STYLE*/
+</style>
+</head>
+<body>
+<header>
+    <div class="heading">
+        <h1 id="title"></h1>
+        <p id="summary"></p>
+    </div>
+    <div class="segmented" id="views" role="group" aria-label="View">
+        <button type="button" data-view="everything">Everything</button>
+        <button type="button" data-view="focus">Focus</button>
+        <button type="button" data-view="overview">Overview</button>
+    </div>
+    <div class="options">
+        <label><input type="checkbox" id="best-only">Best moves only</label>
+        <label><input type="checkbox" id="horizontal">Left to right</label>
+        <div class="zoom" role="group" aria-label="Zoom">
+            <button type="button" id="zoom-out" title="Zoom out (-)">−</button>
+            <button type="button" id="zoom-in" title="Zoom in (+)">+</button>
+            <button type="button" id="zoom-fit" title="Fit to window (F)">
+                Fit</button>
+        </div>
+        <button type="button" id="save">Save SVG</button>
+    </div>
+</header>
+<main>
+    <section id="stage" aria-label="Graph">
+        <svg id="graph" tabindex="0" role="application"
+             aria-label="Game graph. Use the arrow keys to move between nodes.">
+            <g id="scene">
+                <g id="boxes"></g>
+                <g id="edges"></g>
+                <g id="titles"></g>
+                <g id="nodes"></g>
+                <g id="labels"></g>
+            </g>
+        </svg>
+        <p id="empty" hidden>This graph has no legal positions.</p>
+    </section>
+    <aside id="panel">
+        <div class="segmented" id="tabs" role="group" aria-label="Panel">
+            <button type="button" data-tab="details">Details</button>
+            <button type="button" data-tab="positions">Positions</button>
+        </div>
+        <div id="details"></div>
+        <div id="positions" hidden></div>
+    </aside>
+</main>
+<footer>
+    <ul id="legend"></ul>
+    <p id="status" role="status"></p>
+</footer>
+<div id="tooltip" hidden></div>
+<script type="application/json" id="graph-data">/*GRAPH*/</script>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>

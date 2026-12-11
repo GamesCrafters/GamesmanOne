@@ -3,10 +3,8 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Implementation of the position querying functionality of headless
- * mode.
- * @version 1.1.1
- * @date 2024-12-22
+ * @brief Prints JSON responses for position queries and requests for initial
+ *        or random positions in headless mode.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -100,30 +98,45 @@ int HeadlessQuery(ReadOnlyString game_name, int variant_id,
     bool is_tier_game;
     int error =
         InitAndCheckGame(game_name, variant_id, data_path, &is_tier_game);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     const Game *game = GameManagerGetCurrentGame();
-    if (is_tier_game) return QueryTier(game, formal_position);
+    if (is_tier_game) {
+        return QueryTier(game, formal_position);
+    }
+
     return QueryRegular(game, formal_position);
 }
 
 int HeadlessGetStart(ReadOnlyString game_name, int variant_id) {
     bool is_tier_game;
     int error = InitAndCheckGame(game_name, variant_id, NULL, &is_tier_game);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     const Game *game = GameManagerGetCurrentGame();
-    if (is_tier_game) return GetStartTier(game);
+    if (is_tier_game) {
+        return GetStartTier(game);
+    }
+
     return GetStartRegular(game);
 }
 
 int HeadlessGetRandom(ReadOnlyString game_name, int variant_id) {
     bool is_tier_game;
     int error = InitAndCheckGame(game_name, variant_id, NULL, &is_tier_game);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     const Game *game = GameManagerGetCurrentGame();
-    if (is_tier_game) return GetRandomTier(game);
+    if (is_tier_game) {
+        return GetRandomTier(game);
+    }
+
     return GetRandomRegular(game);
 }
 
@@ -138,7 +151,7 @@ static int InitAndCheckGame(ReadOnlyString game_name, int variant_id,
     }
 
     const Game *game = GameManagerGetCurrentGame();
-    assert(game != NULL);
+    assert(game);  // LCOV_EXCL_BR_LINE
     bool implements_regular = ImplementsRegularUwapi(game);
     bool implements_tier = ImplementsTierUwapi(game);
     if (!implements_regular && !implements_tier) {
@@ -153,37 +166,83 @@ static int InitAndCheckGame(ReadOnlyString game_name, int variant_id,
 }
 
 static bool ImplementsRegularUwapi(const Game *game) {
-    if (game->uwapi == NULL) return false;
-    if (game->uwapi->regular == NULL) return false;
-    if (game->uwapi->regular->GenerateMoves == NULL) return false;
-    if (game->uwapi->regular->DoMove == NULL) return false;
-    if (game->uwapi->regular->Primitive == NULL) return false;
-    if (game->uwapi->regular->IsLegalFormalPosition == NULL) return false;
-    if (game->uwapi->regular->FormalPositionToPosition == NULL) return false;
-    if (game->uwapi->regular->PositionToFormalPosition == NULL) return false;
-    if (game->uwapi->regular->PositionToAutoGuiPosition == NULL) return false;
+    if (!game->uwapi) {
+        return false;
+    }
+    if (!game->uwapi->regular) {
+        return false;
+    }
+    if (!game->uwapi->regular->GenerateMoves) {
+        return false;
+    }
+    if (!game->uwapi->regular->DoMove) {
+        return false;
+    }
+    if (!game->uwapi->regular->Primitive) {
+        return false;
+    }
+    if (!game->uwapi->regular->IsLegalFormalPosition) {
+        return false;
+    }
+    if (!game->uwapi->regular->FormalPositionToPosition) {
+        return false;
+    }
+    if (!game->uwapi->regular->PositionToFormalPosition) {
+        return false;
+    }
+    if (!game->uwapi->regular->PositionToAutoGuiPosition) {
+        return false;
+    }
     // MoveToFormalMove and GeneratePartmoves are optional.
-    if (game->uwapi->regular->MoveToAutoGuiMove == NULL) return false;
-    if (game->uwapi->regular->GetInitialPosition == NULL) return false;
+    if (!game->uwapi->regular->MoveToAutoGuiMove) {
+        return false;
+    }
+    if (!game->uwapi->regular->GetInitialPosition) {
+        return false;
+    }
     // GetRandomLegalPosition is optional.
 
     return true;
 }
 
 static bool ImplementsTierUwapi(const Game *game) {
-    if (game->uwapi == NULL) return false;
-    if (game->uwapi->tier == NULL) return false;
-    if (game->uwapi->tier->GenerateMoves == NULL) return false;
-    if (game->uwapi->tier->DoMove == NULL) return false;
-    if (game->uwapi->tier->Primitive == NULL) return false;
-    if (game->uwapi->tier->IsLegalFormalPosition == NULL) return false;
-    if (game->uwapi->tier->FormalPositionToTierPosition == NULL) return false;
-    if (game->uwapi->tier->TierPositionToFormalPosition == NULL) return false;
-    if (game->uwapi->tier->TierPositionToAutoGuiPosition == NULL) return false;
+    if (!game->uwapi) {
+        return false;
+    }
+    if (!game->uwapi->tier) {
+        return false;
+    }
+    if (!game->uwapi->tier->GenerateMoves) {
+        return false;
+    }
+    if (!game->uwapi->tier->DoMove) {
+        return false;
+    }
+    if (!game->uwapi->tier->Primitive) {
+        return false;
+    }
+    if (!game->uwapi->tier->IsLegalFormalPosition) {
+        return false;
+    }
+    if (!game->uwapi->tier->FormalPositionToTierPosition) {
+        return false;
+    }
+    if (!game->uwapi->tier->TierPositionToFormalPosition) {
+        return false;
+    }
+    if (!game->uwapi->tier->TierPositionToAutoGuiPosition) {
+        return false;
+    }
     // MoveToFormalMove and GeneratePartmoves are optional.
-    if (game->uwapi->tier->MoveToAutoGuiMove == NULL) return false;
-    if (game->uwapi->tier->GetInitialTier == NULL) return false;
-    if (game->uwapi->tier->GetInitialPosition == NULL) return false;
+    if (!game->uwapi->tier->MoveToAutoGuiMove) {
+        return false;
+    }
+    if (!game->uwapi->tier->GetInitialTier) {
+        return false;
+    }
+    if (!game->uwapi->tier->GetInitialPosition) {
+        return false;
+    }
     // GetRandomLegalTierPosition is optional.
 
     return true;
@@ -198,7 +257,7 @@ static int QueryRegular(const Game *game, ReadOnlyString formal_position) {
 
     Position position =
         game->uwapi->regular->FormalPositionToPosition(formal_position);
-    assert(position >= 0);
+    assert(position >= 0);  // LCOV_EXCL_BR_LINE
     return JsonPrintPositionResponse(game, position);
 }
 
@@ -211,7 +270,10 @@ static int QueryTier(const Game *game, ReadOnlyString formal_position) {
 
     TierPosition tier_position =
         game->uwapi->tier->FormalPositionToTierPosition(formal_position);
+    // LCOV_EXCL_BR_START
     assert(tier_position.tier >= 0 && tier_position.position >= 0);
+    // LCOV_EXCL_BR_STOP
+
     return JsonPrintTierPositionResponse(game, tier_position);
 }
 
@@ -271,7 +333,7 @@ static int GetStartTier(const Game *game) {
 }
 
 static int GetRandomRegular(const Game *game) {
-    if (game->uwapi->regular->GetRandomLegalPosition == NULL) {
+    if (!game->uwapi->regular->GetRandomLegalPosition) {
         fprintf(stderr, "position randomization not supported");
         return kNotImplementedError;
     }
@@ -279,7 +341,7 @@ static int GetRandomRegular(const Game *game) {
     if (random < 0) {
         fprintf(
             stderr,
-            "illegal initial position, please check the game implementation");
+            "illegal random position, please check the game implementation");
         return kIllegalGamePositionError;
     }
 
@@ -301,7 +363,7 @@ static int GetRandomRegular(const Game *game) {
 }
 
 static int GetRandomTier(const Game *game) {
-    if (game->uwapi->tier->GetRandomLegalTierPosition == NULL) {
+    if (!game->uwapi->tier->GetRandomLegalTierPosition) {
         fprintf(stderr, "position randomization not supported");
         return kNotImplementedError;
     }
@@ -309,7 +371,7 @@ static int GetRandomTier(const Game *game) {
     if (random.tier < 0 || random.position < 0) {
         fprintf(
             stderr,
-            "illegal initial position, please check the game implementation");
+            "illegal random position, please check the game implementation");
         return kIllegalGamePositionError;
     }
 
@@ -335,7 +397,7 @@ static MoveArray GetMovesFromPosition(const Game *game, Position position) {
     if (game->uwapi->regular->Primitive(position) == kUndecided) {
         moves = game->uwapi->regular->GenerateMoves(position);
     } else {
-        // Calling GenerateMoves on a primitive position is undefined behavior.
+        // Primitive positions have no moves.
         MoveArrayInit(&moves);
     }
 
@@ -345,15 +407,13 @@ static MoveArray GetMovesFromPosition(const Game *game, Position position) {
 static PartmoveArray GetPartmovesFromPosition(const Game *game,
                                               Position position) {
     PartmoveArray partmoves;
-    if (game->uwapi->regular->GeneratePartmoves == NULL) {
-        // Multipart moves not implemented.
+    if (!game->uwapi->regular->GeneratePartmoves) {
         PartmoveArrayInit(&partmoves);
         return partmoves;
     }
 
     if (game->uwapi->regular->Primitive(position) != kUndecided) {
-        // Calling GeneratePartmoves on a primitive position is undefined
-        // behavior.
+        // Primitive positions have no part-moves.
         PartmoveArrayInit(&partmoves);
         return partmoves;
     }
@@ -376,7 +436,7 @@ static int JsonPrintPositionResponse(const Game *game, Position position) {
 
     moves_array_obj = json_object_new_array_ext((int)moves.size);
     partmoves_array_obj = json_object_new_array_ext((int)partmoves.size);
-    if (moves_array_obj == NULL || partmoves_array_obj == NULL) {
+    if (!moves_array_obj || !partmoves_array_obj) {
         fprintf(stderr, "out of memory");
         ret = kMallocFailureError;
         goto _bailout;
@@ -386,7 +446,7 @@ static int JsonPrintPositionResponse(const Game *game, Position position) {
     for (int64_t i = 0; i < moves.size; ++i) {
         Move move = moves.array[i];
         child_obj = JsonCreateChildPositionObject(game, position, move);
-        if (child_obj == NULL) {
+        if (!child_obj) {
             fprintf(stderr, "out of memory");
             ret = kMallocFailureError;
             goto _bailout;
@@ -398,7 +458,7 @@ static int JsonPrintPositionResponse(const Game *game, Position position) {
     // Add part-moves.
     for (int64_t i = 0; i < partmoves.size; ++i) {
         partmove_edge_obj = JsonCreatePartmoveEdgeObject(&partmoves.array[i]);
-        if (partmove_edge_obj == NULL) {
+        if (!partmove_edge_obj) {
             fprintf(stderr, "out of memory");
             ret = kMallocFailureError;
             goto _bailout;
@@ -409,7 +469,7 @@ static int JsonPrintPositionResponse(const Game *game, Position position) {
 
     parent_obj = JsonCreateParentPositionObject(
         game, position, &moves_array_obj, &partmoves_array_obj);
-    if (parent_obj == NULL) {
+    if (!parent_obj) {
         fprintf(stderr, "out of memory");
         ret = kMallocFailureError;
         goto _bailout;
@@ -431,7 +491,9 @@ _bailout:
 static json_object *JsonCreateBasicPositionObject(const Game *game,
                                                   Position position) {
     json_object *ret = json_object_new_object();
-    if (ret == NULL) goto _bailout;
+    if (!ret) {
+        return NULL;
+    }
 
     CString formal_position =
         game->uwapi->regular->PositionToFormalPosition(position);
@@ -465,17 +527,27 @@ static json_object *JsonCreateChildPositionObject(const Game *game,
                                                   Position parent, Move move) {
     Position child = game->uwapi->regular->DoMove(parent, move);
     json_object *ret = JsonCreateBasicPositionObject(game, child);
-    if (ret == NULL) return NULL;
+    if (!ret) {
+        return NULL;
+    }
 
-    CString formal_move = game->uwapi->regular->MoveToFormalMove(parent, move);
-    CString autogui_move =
-        game->uwapi->regular->MoveToAutoGuiMove(parent, move);
-    if (CStringIsNull(&formal_move) || CStringIsNull(&autogui_move)) {
+    const UwapiRegular *api = game->uwapi->regular;
+    CString autogui_move = api->MoveToAutoGuiMove(parent, move);
+    // MoveToFormalMove is optional. The AutoGUI move is used if it's missing.
+    CString formal_move = CStringGetNull();
+    if (api->MoveToFormalMove) {
+        formal_move = api->MoveToFormalMove(parent, move);
+    }
+    const CString *move_str =
+        api->MoveToFormalMove ? &formal_move : &autogui_move;
+    if (CStringIsNull(&autogui_move) || CStringIsNull(move_str)) {
+        CStringDestroy(&formal_move);
+        CStringDestroy(&autogui_move);
         json_object_put(ret);
         return NULL;
     }
 
-    int error = HeadlessJsonAddMove(ret, formal_move.str);
+    int error = HeadlessJsonAddMove(ret, move_str->str);
     if (autogui_move.length) {  // Only add full-moves.
         error |= HeadlessJsonAddAutoGuiMove(ret, autogui_move.str);
     }
@@ -492,7 +564,6 @@ static json_object *JsonCreateChildPositionObject(const Game *game,
 static json_object *JsonCreateParentPositionObject(
     const Game *game, Position position, json_object **moves_array_obj,
     json_object **partmoves_array_obj) {
-    //
     json_object *ret = JsonCreateBasicPositionObject(game, position);
     if (!ret) {
         return NULL;
@@ -530,7 +601,7 @@ static int JsonPrintTierPositionResponse(const Game *game,
 
     moves_array_obj = json_object_new_array_ext((int)moves.size);
     partmoves_array_obj = json_object_new_array_ext((int)partmoves.size);
-    if (moves_array_obj == NULL || partmoves_array_obj == NULL) {
+    if (!moves_array_obj || !partmoves_array_obj) {
         fprintf(stderr, "out of memory");
         ret = kMallocFailureError;
         goto _bailout;
@@ -541,7 +612,7 @@ static int JsonPrintTierPositionResponse(const Game *game,
         Move move = moves.array[i];
         child_obj =
             JsonCreateChildTierPositionObject(game, tier_position, move);
-        if (child_obj == NULL) {
+        if (!child_obj) {
             fprintf(stderr, "out of memory");
             ret = kMallocFailureError;
             goto _bailout;
@@ -553,7 +624,7 @@ static int JsonPrintTierPositionResponse(const Game *game,
     // Add part-moves.
     for (int64_t i = 0; i < partmoves.size; ++i) {
         partmove_edge_obj = JsonCreatePartmoveEdgeObject(&partmoves.array[i]);
-        if (partmove_edge_obj == NULL) {
+        if (!partmove_edge_obj) {
             fprintf(stderr, "out of memory");
             ret = kMallocFailureError;
             goto _bailout;
@@ -564,7 +635,7 @@ static int JsonPrintTierPositionResponse(const Game *game,
 
     parent_obj = JsonCreateParentTierPositionObject(
         game, tier_position, &moves_array_obj, &partmoves_array_obj);
-    if (parent_obj == NULL) {
+    if (!parent_obj) {
         fprintf(stderr, "out of memory");
         ret = kMallocFailureError;
         goto _bailout;
@@ -589,7 +660,7 @@ static MoveArray GetMovesFromTierPosition(const Game *game,
     if (game->uwapi->tier->Primitive(tier_position) == kUndecided) {
         moves = game->uwapi->tier->GenerateMoves(tier_position);
     } else {
-        // Calling GenerateMoves on a primitive position is undefined behavior.
+        // Primitive positions have no moves.
         MoveArrayInit(&moves);
     }
 
@@ -599,15 +670,13 @@ static MoveArray GetMovesFromTierPosition(const Game *game,
 static PartmoveArray GetPartmovesFromTierPosition(const Game *game,
                                                   TierPosition tier_position) {
     PartmoveArray partmoves;
-    if (game->uwapi->tier->GeneratePartmoves == NULL) {
-        // Multipart moves not implemented.
+    if (!game->uwapi->tier->GeneratePartmoves) {
         PartmoveArrayInit(&partmoves);
         return partmoves;
     }
 
     if (game->uwapi->tier->Primitive(tier_position) != kUndecided) {
-        // Calling GeneratePartmoves on a primitive position is undefined
-        // behavior.
+        // Primitive positions have no part-moves.
         PartmoveArrayInit(&partmoves);
         return partmoves;
     }
@@ -618,9 +687,10 @@ static PartmoveArray GetPartmovesFromTierPosition(const Game *game,
 
 static json_object *JsonCreateBasicTierPositionObject(
     const Game *game, TierPosition tier_position) {
-    //
     json_object *ret = json_object_new_object();
-    if (ret == NULL) goto _bailout;
+    if (!ret) {
+        return NULL;
+    }
 
     CString formal_position =
         game->uwapi->tier->TierPositionToFormalPosition(tier_position);
@@ -654,17 +724,28 @@ static json_object *JsonCreateChildTierPositionObject(const Game *game,
                                                       Move move) {
     TierPosition child = game->uwapi->tier->DoMove(parent, move);
     json_object *ret = JsonCreateBasicTierPositionObject(game, child);
-    if (ret == NULL) return NULL;
+    if (!ret) {
+        return NULL;
+    }
 
-    CString formal_move = game->uwapi->tier->MoveToFormalMove(parent, move);
-    CString autogui_move = game->uwapi->tier->MoveToAutoGuiMove(parent, move);
-    if (CStringIsNull(&formal_move) || CStringIsNull(&autogui_move)) {
+    const UwapiTier *api = game->uwapi->tier;
+    CString autogui_move = api->MoveToAutoGuiMove(parent, move);
+    // MoveToFormalMove is optional. The AutoGUI move is used if it's missing.
+    CString formal_move = CStringGetNull();
+    if (api->MoveToFormalMove) {
+        formal_move = api->MoveToFormalMove(parent, move);
+    }
+    const CString *move_str =
+        api->MoveToFormalMove ? &formal_move : &autogui_move;
+    if (CStringIsNull(&autogui_move) || CStringIsNull(move_str)) {
+        CStringDestroy(&formal_move);
+        CStringDestroy(&autogui_move);
         json_object_put(ret);
         return NULL;
     }
 
-    int error = HeadlessJsonAddMove(ret, formal_move.str);
-    if (autogui_move.length) {  // Only add full-moves.
+    int error = HeadlessJsonAddMove(ret, move_str->str);
+    if (autogui_move.length) {
         error |= HeadlessJsonAddAutoGuiMove(ret, autogui_move.str);
     }
     CStringDestroy(&formal_move);
@@ -680,7 +761,6 @@ static json_object *JsonCreateChildTierPositionObject(const Game *game,
 static json_object *JsonCreateParentTierPositionObject(
     const Game *game, TierPosition tier_position, json_object **moves_array_obj,
     json_object **partmoves_array_obj) {
-    //
     json_object *ret = JsonCreateBasicTierPositionObject(game, tier_position);
     if (!ret) {
         return NULL;
@@ -705,7 +785,9 @@ static json_object *JsonCreateParentTierPositionObject(
 
 static json_object *JsonCreatePartmoveEdgeObject(const Partmove *pm) {
     json_object *ret = json_object_new_object();
-    if (ret == NULL) return ret;
+    if (!ret) {
+        return ret;
+    }
 
     int error = HeadlessJsonAddAutoGuiMove(ret, pm->autogui_move.str);
     error |= HeadlessJsonAddMove(ret, pm->formal_move.str);
