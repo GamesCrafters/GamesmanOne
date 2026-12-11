@@ -212,7 +212,6 @@ static bool ImplementsTierUwapi(const Game *game) {
     if (!game->uwapi->tier) {
         return false;
     }
-    // TODO: cover with tests when the Tier Solver mock API is implemented.
     if (!game->uwapi->tier->GenerateMoves) {
         return false;
     }
@@ -309,7 +308,6 @@ static int GetStartTier(const Game *game) {
         .tier = game->uwapi->tier->GetInitialTier(),
         .position = game->uwapi->tier->GetInitialPosition(),
     };
-    // TODO: cover with tests when the Tier Solver mock API is implemented.
     if (start.tier < 0 || start.position < 0) {
         fprintf(
             stderr,
@@ -364,7 +362,6 @@ static int GetRandomRegular(const Game *game) {
     return ret;
 }
 
-// TODO: cover with tests when the Tier Solver mock API is implemented.
 static int GetRandomTier(const Game *game) {
     if (!game->uwapi->tier->GetRandomLegalTierPosition) {
         fprintf(stderr, "position randomization not supported");
@@ -625,7 +622,6 @@ static int JsonPrintTierPositionResponse(const Game *game,
     }
 
     // Add part-moves.
-    // TODO: cover with tests when the Tier Solver mock API is implemented.
     for (int64_t i = 0; i < partmoves.size; ++i) {
         partmove_edge_obj = JsonCreatePartmoveEdgeObject(&partmoves.array[i]);
         if (!partmove_edge_obj) {
@@ -665,14 +661,12 @@ static MoveArray GetMovesFromTierPosition(const Game *game,
         moves = game->uwapi->tier->GenerateMoves(tier_position);
     } else {
         // Primitive positions have no moves.
-        // TODO: cover with tests when the Tier Solver mock API is implemented.
         MoveArrayInit(&moves);
     }
 
     return moves;
 }
 
-// TODO: cover with tests when the Tier Solver mock API is implemented.
 static PartmoveArray GetPartmovesFromTierPosition(const Game *game,
                                                   TierPosition tier_position) {
     PartmoveArray partmoves;
