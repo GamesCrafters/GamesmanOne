@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Implementation of the command line parsing module for headless mode.
- * @version 1.3.0
- * @date 2025-05-11
+ * @brief Parses command-line options and arguments for headless mode.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -107,7 +105,7 @@ static const struct option kLongOptions[] = {
 };
 
 static const HeadlessArguments kDefaultHeadlessArguments = {
-    // All other fields initializes to 0.
+    // All other fields are zero-initialized.
     .action = kInvalidHeadlessAction,
 };
 
@@ -151,17 +149,17 @@ HeadlessArguments HeadlessParseArguments(int argc, char **argv) {
     arguments = kDefaultHeadlessArguments;
     int key;
     for (;;) {
-        /* getopt_long stores the option index here. */
         int option_index = 0;
         // NOLINTBEGIN(concurrency-mt-unsafe)
         key = getopt_long(argc, argv, "M:f?o:qvV", kLongOptions, &option_index);
         // NOLINTEND(concurrency-mt-unsafe)
-        /* Detect the end of the options. */
-        if (key == -1) break;
+        if (key == -1) {
+            break;
+        }
         ParseOption(key, option_index);
     }
 
-    // Process remaining non-option
+    // Parse the command and its positional arguments.
     int arg_num = 0;
     while (optind < argc) {
         ParseArgument(argv[optind++], arg_num++);
@@ -248,7 +246,6 @@ static void ParseArgument(char *arg, int arg_num) {
 static void ParseCommand(char *arg) {
     arguments.command = arg;
 
-    // Determine the action based on the command
     for (int i = 0; i < kNumHeadlessActions; ++i) {
         if (strcmp(arg, HeadlessCommands[i]) == 0) {
             arguments.action = i;
@@ -297,12 +294,10 @@ static void PrintUsage(void) {
 
 static void ParserError(const char *format, ...) {
     va_list args;
-    va_start(args, format);  // Initialize the argument list
-
-    // Print the formatted error message to stderr
+    va_start(args, format);
     vfprintf(stderr, format, args);
     fprintf(stderr, "\n");
 
-    va_end(args);          // Clean up the argument list
+    va_end(args);
     exit(kHeadlessError);  // NOLINT(concurrency-mt-unsafe)
 }
