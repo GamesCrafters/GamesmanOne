@@ -65,9 +65,11 @@ typedef struct HeadlessArguments {
  * formal position. The `solve`, `analyze`, `test`, `getstart`, and
  * `getrandom` commands require a game name and accept an optional variant
  * index. Numeric values are returned as strings for the caller to convert.
+ * Options may appear anywhere before an argument of `--`, which ends the
+ * options. Use it before a position that begins with a dash.
  * The version option prints the version and exits with status 0. Help and
- * usage requests print usage and exit with `kHeadlessError`. Invalid options,
- * commands, and argument counts also exit with `kHeadlessError`.
+ * usage requests print usage and exit with status 0. Invalid options,
+ * commands, and argument counts exit with `kHeadlessError`.
  *
  * @param[in] argc Number of argument strings, including the program name.
  * @param[in,out] argv Argument vector. `getopt_long` may reorder its entries.

@@ -69,7 +69,7 @@ static const struct option kLongOptions[] = {
         .name = "help",
         .has_arg = no_argument,
         .flag = NULL,
-        .val = '?',
+        .val = 'h',
     },
     {
         .name = "output",
@@ -87,7 +87,7 @@ static const struct option kLongOptions[] = {
         .name = "usage",
         .has_arg = no_argument,
         .flag = NULL,
-        .val = '?',
+        .val = 'h',
     },
     {
         .name = "verbose",
@@ -121,13 +121,13 @@ static void ParserError(const char *format, ...);
 static const char kDoc[] =
     "\nList of options:\n\n"
     "\t--data-path=PATH\tSpecify data path (default=\"data\")\n"
-    "\t-M, --memory=LIMIT\tSpecify heap memory limit in GiB (default=90%)"
+    "\t-M, --memory=LIMIT\tSpecify heap memory limit in GiB (default=90%)\n"
     "\t-o, --output=PATH\tSpecify output file (default=stdout)\n"
     "\t--seed=SEED\tSpecify seed for PRNGs\n"
     "\t-f, --force\t\tForce re-solve/re-analyze\n"
     "\t-q, --quiet\t\tProduce no output\n"
     "\t-v, --verbose\t\tProduce verbose output\n"
-    "\t-?, --help\t\tGive this help list\n"
+    "\t-h, --help\t\tGive this help list\n"
     "\t--usage\t\t\tGive a short usage message\n"
     "\t-V, --version\t\tPrint program version\n"
     "\nGamesmanOne commands:\n"
@@ -151,7 +151,7 @@ HeadlessArguments HeadlessParseArguments(int argc, char **argv) {
     for (;;) {
         int option_index = 0;
         // NOLINTBEGIN(concurrency-mt-unsafe)
-        key = getopt_long(argc, argv, "M:f?o:qvV", kLongOptions, &option_index);
+        key = getopt_long(argc, argv, "M:fho:qvV", kLongOptions, &option_index);
         // NOLINTEND(concurrency-mt-unsafe)
         if (key == -1) {
             break;
@@ -217,7 +217,7 @@ static void ParseOption(int key, int option_index) {
             PrintVersion(stdout);
             exit(0);  // NOLINT(concurrency-mt-unsafe)
 
-        default:
+        default:  // Invalid option or missing option value.
             PrintUsage();
             exit(kHeadlessError);  // NOLINT(concurrency-mt-unsafe)
     }
@@ -258,6 +258,8 @@ static void ParseCommand(char *arg) {
 static void ValidateArguments(int arg_num) {
     ReadOnlyString command = arguments.command;
     int min_args = -1, max_args = -1;
+
+    if (arg_num == 0) ParserError("missing command");
 
     switch (arguments.action) {
         case kHeadlessSolve:
