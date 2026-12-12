@@ -47,7 +47,7 @@ def excluded_lines(path):
         if found is None:
             if in_line_range:
                 lines_ex.add(lineno)
-            if in_br_range:
+            if in_line_range or in_br_range:
                 br_ex.add(lineno)
             continue
 
