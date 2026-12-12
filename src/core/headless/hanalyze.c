@@ -51,7 +51,7 @@ static void *GenerateAnalyzeOptions(bool force, int verbose, size_t memlimit) {
         return (void *)options;
         // LCOV_EXCL_BR_START: last possible case unless there's a bug
     } else if (game->solver == &kTierSolver) {
-        // LCOV_EXCL_STOP
+        // LCOV_EXCL_BR_STOP
         TierSolverAnalyzeOptions *options =
             (TierSolverAnalyzeOptions *)SafeMalloc(
                 sizeof(TierSolverAnalyzeOptions));
