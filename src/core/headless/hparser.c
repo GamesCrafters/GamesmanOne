@@ -181,13 +181,17 @@ static void ParseOption(int key, int option_index) {
             const char *option_name = kLongOptions[option_index].name;
             if (strcmp(option_name, "data-path") == 0) {
                 arguments.data_path = optarg;
+                // LCOV_EXCL_BR_START: last possible case unless there's a bug
             } else if (strcmp(option_name, "seed") == 0) {
+                // LCOV_EXCL_BR_STOP
                 arguments.seed = optarg;
             } else {
+                // LCOV_EXCL_START
                 printf("unexpected unknown option %s\n", option_name);
             }
             break;
         }
+            // LCOV_EXCL_STOP
 
         case 'M':
             arguments.memlimit = optarg;
