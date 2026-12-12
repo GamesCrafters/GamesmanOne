@@ -57,7 +57,7 @@ Always aim to test the boundaries and limitations of the API's contract to ensur
 ## 5. Process Isolation and Coverage
 Run tests in the test process itself. Do not fork a child process unless there is no other way to test the behavior.
 
-**Why:** gtest death tests (`EXPECT_EXIT`, `EXPECT_DEATH`) run the test body in a child process. If the child ends with `_Exit` or a crash, it skips the exit handlers that write coverage data (gcov and LLVM profiles alike), so none of the code it ran is counted. Forking a process that already has OpenMP or other threads running is also unsafe.
+**Why:** gtest death tests (`EXPECT_EXIT`, `EXPECT_DEATH`) run the test body in a child process. If the child ends with `_exit`, `_Exit`, or a crash, it skips the exit handlers that write coverage data (gcov and LLVM profiles alike), so none of the code it ran is counted. Forking a process that already has OpenMP or other threads running is also unsafe.
 
 * **Restore global state instead of forking.** Most process-wide state can be saved in `SetUp()` and restored in `TearDown()`:
   * **`stdout`/`stderr`:** save the descriptor with `dup()` and put it back with `dup2()`. If the stream may have been closed (for example by a failed `freopen`), reopen it on `/dev/fd/<saved fd>` in append mode, so a log file the runner writes to is not truncated.
@@ -69,7 +69,7 @@ Run tests in the test process itself. Do not fork a child process unless there i
 * **Use death tests only as a last resort:** when a crash, abort, or exit *is* the documented behavior, or when the state really cannot be restored. If you use one:
   * Name the suite `...DeathTest`.
   * Add a comment explaining why the test cannot run in the test process.
-  * Expect no coverage from the child.
+  * Check how the child ends. `exit` runs the exit handlers, so the child's coverage is recorded. `_exit`, `_Exit`, `abort`, and crashes skip them, so nothing the child ran is counted. If no other test can cover that code, exclude it with `LCOV_EXCL_START` and `LCOV_EXCL_STOP`, and name the death test in the comment.
   * Use the default `"fast"` death-test style. The `"threadsafe"` style starts the test over in a new process, which reruns `SetUp()` with a different process ID, so the parent and child end up using different per-process temporary paths.
 * **Make temporary paths unique across the whole machine.** Build them from the suite name, test name, and process ID, and replace characters that are unsafe in file names (parameterized test names contain `/`). For example, `gamesman_<module>_test_<Suite>_<Test>_<pid>` under `std::filesystem::temp_directory_path()`.
 
