@@ -124,6 +124,10 @@ typedef struct UwapiTier {
      *
      * @details Returns `kUndecided` otherwise.
      *
+     * @note Never returns `kDraw`. A draw means that both players can keep
+     * playing forever but neither can force a win or a tie, so it can only be
+     * determined by solving the game.
+     *
      * @note Assumes `tier_position` is valid. Passing an invalid tier or an
      * illegal position within the tier results in undefined behavior.
      *

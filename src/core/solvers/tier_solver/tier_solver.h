@@ -157,6 +157,10 @@ typedef struct TierSolverApi {
      * is implemented, calling this function on two different positions that are
      * symmetric to each other within the same tier returns the same value.
      *
+     * @note Never returns `kDraw`. A draw means that both players can keep
+     * playing forever but neither can force a win or a tie, so it can only be
+     * determined by solving the game.
+     *
      * @note Assumes \p tier_position is valid. Passing an invalid tier or an
      * illegal position within the tier results in undefined behavior.
      *

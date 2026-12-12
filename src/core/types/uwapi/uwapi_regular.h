@@ -85,6 +85,10 @@ typedef struct UwapiRegular {
      *
      * @details Returns `kUndecided` otherwise.
      *
+     * @note Never returns `kDraw`. A draw means that both players can keep
+     * playing forever but neither can force a win or a tie, so it can only be
+     * determined by solving the game.
+     *
      * @note Assumes `position` is valid. Results in undefined behavior
      * otherwise.
      *
