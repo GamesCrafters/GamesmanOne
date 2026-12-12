@@ -35,9 +35,8 @@
 /**
  * @brief Analyzes a game variant using its solver database.
  *
- * @note The tier solver skips legacy read-only databases and returns
- * `kSuccess`. It can also return `kSuccess` after reporting individual
- * tier failures.
+ * @note The tier solver can return `kSuccess` after reporting individual tier
+ * failures.
  *
  * @param[in] game_name Internal name of the game.
  * @param[in] variant_id Variant index, or a negative value for the default.
