@@ -29,6 +29,9 @@ Keep comments clean, purposeful, and non-redundant.
 
 * **Test-Level Comments (The "What")**: Place a brief comment directly above the TEST() macro. This comment should summarize exactly what behavior or edge case the test is verifying.
 * **Inline Comments (The "Why")**: Avoid commenting what the code is doing (the code should be self-documenting). Instead, use inline comments only to explain why a specific, non-obvious decision was made (e.g., why a specific magic number is used, or why a specific memory lane is populated).
+* **Project Comment Style**: The [Style Guide](style_guide.md) and the general rules of the [Doxygen Conventions](doxygen_conventions.md) also apply to test code, including `.cpp` files. In particular, put identifiers in backticks (`` `args` ``) instead of using inline tags (`\p args`, `@c args`). Helpers and fixtures in a test's `.cpp` file don't need full `@param`/`@return` documentation.
+* **Independent Comments**: Don't make the reader look at another test to understand this one, unless it is strictly necessary. Comments that refer to other tests also go stale when those tests change or are removed.
+* **Changes to Test Data**: When a test modifies shared data such as a mock game graph, comment on what is changed and what the data becomes. If the change breaks something on purpose, say what is broken and which contract it violates. If a test uses a default graph whose contents don't matter, say so.
 
 **Example:**
 
@@ -107,3 +110,28 @@ See `tests/concurrency/core/CMakeLists.txt` and `tests/concurrency/core/db/CMake
 * **Write them to run under ThreadSanitizer where possible.** TSan reports false positives for OpenMP unless the OpenMP runtime is built with TSan support, so OpenMP-based tests may not be clean under the `ci-tsan` preset. Tests that use only `std::thread` should be.
 
 Any other unit test later found to create threads should move to the concurrency category rather than get an exception.
+
+## 8. Test Design
+* **One behavior per test.** Split a test that checks several behaviors, so that a failure points to one cause. Behaviors may share a test only if they need the same lengthy setup and form a logical group.
+* **Keep tests short.** Aim for a simple setup and logic that is clear to the reader, not for the fewest possible lines. Comments don't count toward the length.
+* **Prefer table-driven tests.** When a test repeats the same steps with different inputs, put the inputs and expected results in a table and loop over it, instead of copying the steps or reusing one variable for several expected results. Name the expected result `want` and the actual result `got`, declare both inside the loop so that no case can affect another, and print the input on failure. Keep cases that need different steps out of the table.
+
+  ```cpp
+  const struct {
+      int input;
+      int want;
+  } cases[] = {
+      {-2, 2},
+      {0, 0},
+      {3, 3},
+  };
+  for (const auto &[input, want] : cases) {
+      const int got = AbsoluteValue(input);
+      EXPECT_EQ(got, want) << "input: " << input;
+  }
+  ```
+* **Test behavior, not implementation.** Don't write tests that repeat the implementation, such as checking that each member of a struct points to a certain function. They fail on every intentional change and don't find bugs.
+* **Test only what the specification promises.** Don't test undefined behavior.
+* **Test the module, not the modules it calls.** For example, tests of a headless command check that it passes its arguments on correctly and returns the right status. The results of the solvers and analyzers belong in their own tests.
+* **Make sure the intended check is the one that runs.** An invalid input should have only one defect. Otherwise an earlier check may reject it, and the test passes without reaching the code it is meant to test.
+* **One test file per source file.** Name it after the source file, for example `hparser_test.cpp` for `hparser.c`.
