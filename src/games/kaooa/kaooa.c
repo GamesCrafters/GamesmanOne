@@ -541,13 +541,12 @@ static int MkaooaMoveToString(Move move, char *buffer) {
 // Checks if a string representing a move is in the correct form. This is NOT
 // the same as checking if the move itself is valid.
 static bool MkaooaIsValidMoveString(ReadOnlyString move_string) {
-    if (move_string[0] - '0' < 0 || move_string[0] - '0' > 9) {
-        return false;
-    } else if (move_string[2] - '0' < 0 || move_string[2] - '0' > 9) {
-        return false;
-    } else {
-        return true;
-    }
+    // String length must match the format "X Y".
+    if (strlen(move_string) != 3) return false;
+    if (move_string[0] < '0' || move_string[0] > '9') return false;
+    if (move_string[1] != ' ') return false;
+
+    return move_string[2] >= '0' && move_string[2] <= '9';
 }
 
 // Converts the string move a user entered into a Move gamesmanone can
