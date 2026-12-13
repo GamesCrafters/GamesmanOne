@@ -292,7 +292,7 @@ The `ci-asan-test` and `ci-asan-st-test` presets also check for memory leaks wit
 
 E2E tests verify the behavior of the complete compiled `gamesman` binary, exercising the full pipeline from command invocation to output. They are written in **Python using pytest** and live under [`tests/e2e/`](../tests/e2e/).
 
-The E2E test suite is divided into three categories:
+The E2E test suite is divided into four categories:
 
 #### 1. Headless Core System Tests (`test_headless.py`)
 
@@ -328,6 +328,10 @@ These tests simulate a human user interacting with the `gamesman` TextUI over a 
 
 Interactive tests run only on Ubuntu in CI (macOS is excluded due to terminal race conditions in the CI environment) and only against the `ci-asan` preset (not `release`, because the release build enables animated terminal output that is incompatible with `pexpect` pattern matching).
 
+#### 4. Web Server Tests (`test_server.py`)
+
+These tests send requests to [`server.py`](../server.py) with Flask's test client and run the real `gamesman` binary in a temporary directory. They verify that untrusted URLs can't pass options to `gamesman`, and that both results and errors are returned as valid JSON. They don't require a pre-solved database.
+
 ### Running Tests Locally
 
 **Unit tests** (using a workflow preset):
@@ -358,6 +362,11 @@ GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_headless.py --snapshot-update
 **E2E interactive tests** (Linux only):
 ```bash
 GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_interactive.py -v
+```
+
+**E2E web server tests**:
+```bash
+GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_server.py -v
 ```
 
 ---
@@ -404,7 +413,7 @@ The job installs `pytest` and `syrupy` from PyPI (no virtual environment caching
 
 #### Job 4: E2E Interactive Tests (`e2e-interactive-test`)
 
-Runs `pytest tests/e2e/test_interactive.py` using `pexpect` to exercise the TextUI.
+Runs `pytest tests/e2e/test_interactive.py` using `pexpect` to exercise the TextUI, and `tests/e2e/test_server.py` to exercise the web server.
 
 - **Platform**: `ubuntu-latest` only (macOS excluded due to terminal race conditions)
 - **Preset**: `ci-asan` only (not `release` — animations break `pexpect` matching)

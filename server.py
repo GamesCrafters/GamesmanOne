@@ -1,64 +1,64 @@
-from flask import Flask
+from flask import Flask, Response, jsonify
 import psutil
 import time
 from datetime import datetime, timezone
 import subprocess
-import shlex
 
 app = Flask(__name__)
+
+GAMESMAN_BIN = "bin/gamesman"
+
+# Must be shorter than the 60 s that GamesCraftersUWAPI waits for a response.
+COMMAND_TIMEOUT_S = 30
 
 start_time = time.time()
 _server_process = psutil.Process()
 
-def format_time(seconds: float) -> str:
-    seconds = int(seconds)
-    return f"{seconds // 86400}d {(seconds % 86400) // 3600}h {(seconds % 3600) // 60}m {seconds % 60}s"
+def error_response(message, status):
+    return jsonify(error=message), status
 
-def build_error_response(message):
-    return "{ \"error\": \"" + message + "\" }"
+def run_gamesman(command, *args):
+    """Runs a gamesman command with arguments from a URL, which are untrusted."""
+    # Game names, variant ids, and formal positions are all printable ASCII.
+    if not all(arg.isascii() and arg.isprintable() for arg in args):
+        return error_response("invalid character in the URL", 400)
 
-def run_command(command):
     try:
-        result = subprocess.run(shlex.split(command), check=True,
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
-        return result.stdout
+        # Everything after "--" is an argument, even if it starts with "-".
+        # Without it, a URL could set options such as --output, which overwrites
+        # files.
+        result = subprocess.run([GAMESMAN_BIN, command, "--", *args],
+                                check=True, capture_output=True,
+                                stdin=subprocess.DEVNULL,
+                                encoding="utf-8", errors="replace",
+                                timeout=COMMAND_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return error_response("the command timed out", 504)
     except subprocess.CalledProcessError as e:
-        return build_error_response(e.stderr)
+        # A negative code means that the command was ended by a signal, for
+        # example because it crashed.
+        return error_response(e.stderr, 400 if e.returncode > 0 else 500)
+
+    return Response(result.stdout, mimetype="application/json")
 
 @app.route("/<game_name>/<variant_id>/")
 def getstart(game_name, variant_id):
-    return run_command(f"bin/gamesman getstart {game_name} {variant_id}")
+    return run_gamesman("getstart", game_name, variant_id)
 
 @app.route("/<game_name>/<variant_id>/<position>")
 def query(game_name, variant_id, position):
-    return run_command(f"bin/gamesman query -- {game_name} {variant_id} {position}")
+    return run_gamesman("query", game_name, variant_id, position)
 
 @app.route('/health')
 def get_health():
-    cpu = _server_process.cpu_percent()
-    memory = _server_process.memory_percent()
-
-    issues = []
-    if cpu > 90:
-        issues.append(f"high CPU usage: {cpu:.2f}%")
-    if memory > 90:
-        issues.append(f"high memory usage: {memory:.2f}%")
-
-    status = 'degraded' if issues else 'ok'
-
-    body = {
-        'status': status,
-        'uptime': format_time(time.time() - start_time),
-        'cpu_usage': f"{cpu:.2f}%",
-        'memory_usage': f"{memory:.2f}%",
+    # Liveness only: answering at all means the server is up. Whether solved
+    # data can be read is checked by the canaries in UWAPI's /health/.
+    return {
+        'status': 'ok',
+        'uptimeSeconds': int(time.time() - start_time),
+        'rssMb': round(_server_process.memory_info().rss / 2**20, 1),
         'timestamp': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     }
-
-    if issues:
-        body['issues'] = issues
-
-    return body, 503 if issues else 200
 
 if __name__ == "__main__":
     from waitress import serve
