@@ -793,16 +793,26 @@ static bool DobutsuShogiIsLegalFormalPosition(ReadOnlyString formal_position) {
     // The first char must be either 1 or 2.
     if (formal_position[0] != '1' && formal_position[0] != '2') return false;
 
+    // The sections must be separated by underscores.
+    if (formal_position[1] != '_') return false;
+    if (formal_position[14] != '_') return false;
+    if (formal_position[18] != '_') return false;
+
     int config[14] = {0};
     char board[kBoardStrSize];
     for (int i = 0; i < kBoardSize; ++i) {
         board[i] = formal_position[i + 2];
-        // Each board piece char must be valid.
-        if (kPieceToIndex[(int)board[i]] < 0) return false;
-        ++config[kPieceToIndex[(int)board[i]]];
+        // Each board piece char must be valid. Non-ASCII chars, which may be
+        // negative, are out of the bounds of kPieceToIndex.
+        unsigned char piece = (unsigned char)board[i];
+        if (piece >= kNumChars || kPieceToIndex[piece] < 0) return false;
+        ++config[kPieceToIndex[piece]];
     }
     for (int i = kBoardSize; i < kBoardStrSize; ++i) {
-        board[i] = config[i - 1] = formal_position[i + 3] - '0';
+        // Each player can capture at most two pieces of each type.
+        int num_captured = formal_position[i + 3] - '0';
+        if (num_captured < 0 || num_captured > 2) return false;
+        board[i] = config[i - 1] = num_captured;
     }
 
     // The piece configuration must be valid.
@@ -959,6 +969,9 @@ static bool DobutsuShogiIsValidConfig(const int *config) {
     // Generic Hash module automatically.
     if (config[0] + config[1] < 1) {
         // At least one lion.
+        return false;
+    } else if (config[0] > 1 || config[1] > 1) {
+        // At most one lion of each player.
         return false;
     } else if (config[2] + config[3] + config[11] > 2) {
         // At most two giraffes.
