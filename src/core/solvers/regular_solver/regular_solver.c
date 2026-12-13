@@ -569,7 +569,7 @@ static Position TierGetInitialPosition(void) {
 }
 
 static int64_t GetTierSize(Tier tier) {
-    (void)tier;  // Unused;
+    (void)tier;  // Unused.
     return original_api.GetNumPositions();
 }
 
@@ -620,14 +620,14 @@ static int TierGetCanonicalParentPositions(
     TierPosition tier_position, Tier parent_tier,
     Position parents[static kTierSolverNumParentPositionsMax]) {
     //
-    (void)parent_tier;  // Unused;
+    (void)parent_tier;  // Unused.
     return original_api.GetCanonicalParentPositions(tier_position.position,
                                                     parents);
 }
 
 static int GetChildTiers(Tier tier,
                          Tier children[static kTierSolverNumChildTiersMax]) {
-    (void)tier;      // Unused;
+    (void)tier;      // Unused.
     (void)children;  // Unmodified.
 
     return 0;
