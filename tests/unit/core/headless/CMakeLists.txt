@@ -1,6 +1,7 @@
 add_library_test(headless_test gamesman_core
     SOURCES
     hanalyze_test.cpp
+    hparser_test.cpp
     hquery_test.cpp
     hsolve_test.cpp
     htest_test.cpp
