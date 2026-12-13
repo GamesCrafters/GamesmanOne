@@ -104,10 +104,10 @@ int StatManagerSaveAnalysis(Tier tier, const Analysis *analysis) {
     if (stat_fd < 0) return kFileSystemError;
 
     int error = AnalysisWrite(analysis, stat_fd);
+    int close_error = GuardedClose(stat_fd);
     if (error != 0) return error;
 
-    error = GuardedClose(stat_fd);
-    return error;
+    return close_error;
 }
 
 int StatManagerLoadAnalysis(Analysis *dest, Tier tier) {
@@ -124,10 +124,10 @@ int StatManagerLoadAnalysis(Analysis *dest, Tier tier) {
     if (stat_fd < 0) return kFileSystemError;
 
     int error = AnalysisRead(dest, stat_fd);
+    int close_error = GuardedClose(stat_fd);
     if (error != 0) return error;
 
-    error = GuardedClose(stat_fd);
-    return error;
+    return close_error;
 }
 
 int StatManagerLoadDiscoveryMap(Tier tier, int64_t size,
