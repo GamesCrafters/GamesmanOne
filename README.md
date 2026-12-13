@@ -229,7 +229,7 @@ To run the lightweight REST API microservice for [GamesCraftersUWAPI](https://gi
 ```bash
 python3 server.py
 ```
-This serves endpoints at `http://localhost:8084/<game_name>/<variant_id>/` and `http://localhost:8084/<game_name>/<variant_id>/<position>`.
+This serves endpoints at `http://localhost:8084/<game_name>/<variant_id>/` and `http://localhost:8084/<game_name>/<variant_id>/<position>`. Both respond in JSON. If a request fails, the response has a 4xx or 5xx status and an `error` field.
 
 ---
 
