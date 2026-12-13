@@ -644,6 +644,18 @@ TierPosition RandomNegativeTier(void) { return {-1, 0}; }
 /** Returns a tier position with an illegal position hash. */
 TierPosition RandomNegativePosition(void) { return {0, -1}; }
 
+/** Converts every formal position to an illegal position hash. */
+Position ConvertToNegativePosition(ReadOnlyString) { return -1; }
+
+/** Converts every formal position to a tier position with an illegal tier. */
+TierPosition ConvertToNegativeTier(ReadOnlyString) { return {-1, 0}; }
+
+/**
+ * Converts every formal position to a tier position with an illegal position
+ * hash.
+ */
+TierPosition ConvertToNegativeTierPosition(ReadOnlyString) { return {0, -1}; }
+
 // ============================ Other helpers =================================
 
 /**
@@ -1010,6 +1022,20 @@ TEST_F(HeadlessQueryRegularTest, QueryIllegalFormalPositionFails) {
     }
 }
 
+// Verifies that a formal position that the game accepts but converts to a
+// negative position is reported as an illegal position, without printing a
+// response.
+TEST_F(HeadlessQueryRegularTest, QueryNegativePositionFails) {
+    MockGame mock(kMockName, {TinyRegular()});
+    mock.uwapi_regular().FormalPositionToPosition = &ConvertToNegativePosition;
+    mock.Register();
+
+    const Captured captured = Query("p0");
+
+    EXPECT_EQ(captured.result, kIllegalGamePositionError) << captured.err;
+    EXPECT_EQ(captured.out, "");
+}
+
 // Verifies that a game without the optional MoveToFormalMove has its AutoGUI
 // moves printed as its formal moves, as the UWAPI specifies.
 TEST_F(HeadlessQueryRegularTest, QueryWithoutMoveToFormalMoveUsesAutoGuiMove) {
@@ -1373,6 +1399,35 @@ TEST_F(HeadlessQueryTierTest, QueryIllegalFormalPositionFails) {
         EXPECT_EQ(captured.result, kIllegalGamePositionError) << captured.err;
         EXPECT_EQ(captured.out, "");
     }
+}
+
+// Verifies that a formal position that the game accepts but converts to a
+// negative position hash is reported as an illegal position, without printing a
+// response.
+TEST_F(HeadlessQueryTierTest, QueryNegativePositionFails) {
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.uwapi_tier().FormalPositionToTierPosition =
+        &ConvertToNegativeTierPosition;
+    mock.Register();
+
+    const Captured captured = Query("t0p0");
+
+    EXPECT_EQ(captured.result, kIllegalGamePositionError) << captured.err;
+    EXPECT_EQ(captured.out, "");
+}
+
+// Verifies that a formal position that the game accepts but converts to a
+// negative tier is reported as an illegal position, without printing a
+// response.
+TEST_F(HeadlessQueryTierTest, QueryNegativeTierFails) {
+    MockGame mock(kMockName, MockSolver::kTier, {TinyTier()});
+    mock.uwapi_tier().FormalPositionToTierPosition = &ConvertToNegativeTier;
+    mock.Register();
+
+    const Captured captured = Query("t0p0");
+
+    EXPECT_EQ(captured.result, kIllegalGamePositionError) << captured.err;
+    EXPECT_EQ(captured.out, "");
 }
 
 // Verifies that a game without the optional MoveToFormalMove has its AutoGUI

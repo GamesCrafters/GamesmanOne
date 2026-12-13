@@ -40,7 +40,8 @@
  * @param[in] formal_position Formal position string to query.
  *
  * @return `kSuccess` on success, `kIllegalGamePositionError` if the game
- * rejects `formal_position`, or another initialization or query error code.
+ * rejects `formal_position` or converts it to a negative tier or position, or
+ * another initialization or query error code.
  */
 int HeadlessQuery(ReadOnlyString game_name, int variant_id,
                   ReadOnlyString data_path, ReadOnlyString formal_position);

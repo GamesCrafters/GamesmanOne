@@ -257,7 +257,12 @@ static int QueryRegular(const Game *game, ReadOnlyString formal_position) {
 
     Position position =
         game->uwapi->regular->FormalPositionToPosition(formal_position);
-    assert(position >= 0);  // LCOV_EXCL_BR_LINE
+    if (position < 0) {
+        fprintf(stderr,
+                "illegal position, please check the game implementation");
+        return kIllegalGamePositionError;
+    }
+
     return JsonPrintPositionResponse(game, position);
 }
 
@@ -270,9 +275,11 @@ static int QueryTier(const Game *game, ReadOnlyString formal_position) {
 
     TierPosition tier_position =
         game->uwapi->tier->FormalPositionToTierPosition(formal_position);
-    // LCOV_EXCL_BR_START
-    assert(tier_position.tier >= 0 && tier_position.position >= 0);
-    // LCOV_EXCL_BR_STOP
+    if (tier_position.tier < 0 || tier_position.position < 0) {
+        fprintf(stderr,
+                "illegal position, please check the game implementation");
+        return kIllegalGamePositionError;
+    }
 
     return JsonPrintTierPositionResponse(game, tier_position);
 }
