@@ -30,6 +30,14 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 
 ############################################## json-c ##############################################
 
+# json-c expects newlocale() to free the locale passed as its `base` argument.
+# macOS does not, so json-c leaks that locale each time it parses a string
+# unless this option is on. Must stay off on Linux, where it would cause a
+# double free.
+if(APPLE)
+    set(NEWLOCALE_NEEDS_FREELOCALE ON CACHE BOOL "Free the base locale after newlocale()" FORCE)
+endif()
+
 FetchContent_Declare(
     json-c
     GIT_REPOSITORY https://github.com/json-c/json-c.git
