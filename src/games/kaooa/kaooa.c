@@ -693,7 +693,10 @@ static const UwapiRegular kKaooaUwapiRegular = {
 
 static const Uwapi kKaooaUwapi = {.regular = &kKaooaUwapiRegular};
 
-int kKaooaFormalPositionStrlen = 12;
+enum {
+    /** @brief Length of the formal position string. */
+    kKaooaFormalPositionStrlen = boardSize + 3,
+};
 
 // C -> 0, V -> 1 , all others mapped to -1. Initialized by InitPieceToIndex.
 // static int8_t kPieceToIndex[1];
@@ -705,10 +708,40 @@ int kKaooaFormalPositionStrlen = 12;
 
 // static bool KaooaIsValidConfig(const int *config);
 
+// Formal position format:
+// """
+// [turn]_[board (10x)][number of crows placed so far]
+// """
 static bool KaooaIsLegalFormalPosition(ReadOnlyString formal_position) {
     // String length must match regular format.
-    (void)formal_position;
-    return true;
+    if (strlen(formal_position) != kKaooaFormalPositionStrlen) return false;
+
+    // The first char must be either 1 or 2.
+    if (formal_position[0] != '1' && formal_position[0] != '2') return false;
+    if (formal_position[1] != '_') return false;
+
+    int num_crows = 0, num_vultures = 0;
+    for (int i = 0; i < boardSize; ++i) {
+        switch (formal_position[i + 2]) {
+            case C:
+                ++num_crows;
+                break;
+            case V:
+                ++num_vultures;
+                break;
+            case BLANK:
+                break;
+            default:
+                return false;
+        }
+    }
+    if (num_vultures > MAX_VULTURE_COUNT) return false;
+
+    int num_crows_placed = formal_position[boardSize + 2] - '0';
+    if (num_crows_placed < 0 || num_crows_placed > MAX_CROW_COUNT) return false;
+
+    // There cannot be more crows on the board than ever placed.
+    return num_crows <= num_crows_placed;
 }
 
 static Position KaooaFormalPositionToPosition(ReadOnlyString formal_position) {
