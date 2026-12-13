@@ -1154,7 +1154,7 @@ static CString QuixoTierPositionToAutoGuiPosition(TierPosition tier_position) {
 }
 
 static CString QuixoMoveToFormalMove(TierPosition tier_position, Move move) {
-    (void)tier_position;  // Unused;
+    (void)tier_position;  // Unused.
     char buf[kMoveStringLengthMax + 1];
     QuixoMoveToString(move, buf);
     CString ret;
@@ -1171,7 +1171,7 @@ static CString QuixoMoveToAutoGuiMove(TierPosition tier_position, Move move) {
     // (board_size - 2 * board_size - 1) correspond to the destinations of all
     // left arrows. Then follow right, upward, and downward arrows. The sound
     // effect character is hard coded as an 'x'.
-    (void)tier_position;  // Unused;
+    (void)tier_position;  // Unused.
     QuixoMove m = {.hash = move};
     int src = kDirIndexToSrc[curr_variant_idx][m.unpacked.dir][m.unpacked.idx];
     int dest_center = src + (1 + m.unpacked.dir) * board_size;

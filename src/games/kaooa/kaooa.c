@@ -63,14 +63,10 @@ enum {
     MAX_VULTURE_COUNT = 1,
 };
 
-// MB TODO: Can we just use All Quenes Chess's unhash move and hash move?
 #define MOVE_ENCODE(from, to) ((from << 5) | to)
 
 static int MkaooaInit(void *aux);
 static int MkaooaFinalize(void);
-
-// static const GameVariant *MkaooaGetCurrentVariant(void);
-// static int MkaooaSetVariantOption(int option, int selection);
 
 static int64_t MkaooaGetNumPositions(void);
 static Position MkaooaGetInitialPosition(void);
@@ -80,9 +76,6 @@ static int MkaooaGenerateMoves(Position position,
 static Value MkaooaPrimitive(Position position);
 static Position MkaooaDoMove(Position position, Move move);
 static bool MkaooaIsLegalPosition(Position position);
-// static Position MkaooaGetCanonicalPosition(Position position);
-// static PositionArray MkaooaGetCanonicalParentPositions(
-//     Position position);
 
 static MoveArray MkaooaGenerateMovesGameplay(Position position);
 static int MkaooaPositionToString(Position position, char *buffer);
@@ -99,10 +92,8 @@ static const RegularSolverApi kSolverApi = {
     .Primitive = &MkaooaPrimitive,
     .DoMove = &MkaooaDoMove,
     .IsLegalPosition = &MkaooaIsLegalPosition,
-    // .GetCanonicalPosition = &MkaooaGetCanonicalPosition,
     .GetNumberOfCanonicalChildPositions = NULL,
     .GetCanonicalChildPositions = NULL,
-    // .GetCanonicalParentPositions = &MkaooaGetCanonicalParentPositions,
 };
 
 // Gameplay API Setup
@@ -131,39 +122,12 @@ static const GameplayApi kGameplayApi = {
 
 // Helper Functions
 
-// Variants
-// static ConstantReadOnlyString kMkaooaRuleChoices[] = {
-//     "6 crows",
-//     "7 crows",
-// };
-
-// static const GameVariantOption kMkaooaRules = {
-//     .name = "rules",
-//     .num_choices = sizeof(kMkaooaRuleChoices) /
-//     sizeof(kMkaooaRuleChoices[0]), .choices = kMkaooaRuleChoices,
-// };
-
-// M: Zero terminator ??
-#define NUM_OPTIONS 2  // 1 option and 1 zero-terminator
-// static GameVariantOption kaooa_variant_options[NUM_OPTIONS];
-// static int kaooa_variant_option_selections[NUM_OPTIONS] = {0, 0}; // 6 crows,
-// 7 crows
-#undef NUM_OPTIONS
-// static GameVariant current_variant = {
-//     .options = kaooa_variant_options,
-//     .selections = kaooa_variant_option_selections,
-// };
-
-// this is good
 static void UnhashMove(Move move, int *from, int *to);
 
 static int MkaooaInit(void *aux) {
     (void)aux;  // Unused.
 
     GenericHashReinitialize();
-    // MB TODO: Figure out what this array should be
-    // int pieces_init_array[13] = {BLANK, 10, 10, C, 0, 6, V, 0, 1,
-    // CROWS_DROPPED_COUNT, 0, 6, -1};
     static const int pieces_init_array[13] = {
         BLANK, 3, 10, C, 0, MAX_CROW_COUNT, V, 0, MAX_VULTURE_COUNT,
         -2,    0, 6,  -1};
@@ -181,15 +145,6 @@ static int MkaooaInit(void *aux) {
 
 static int MkaooaFinalize(void) { return kSuccess; }
 
-// static const GameVariant *MkaooaGetCurrentVariant(void)
-// {
-//     return NULL; // Later MB TODO
-// }
-
-// start off with 6 crows
-//
-
-// TODO: Hash initial board configuration
 static Position MkaooaGetInitialPosition(void) {
     char board[11] = "----------";
     board[10] = 0;  // using an unordered piece, should be int not char (look in
@@ -199,12 +154,6 @@ static Position MkaooaGetInitialPosition(void) {
 
 static int64_t MkaooaGetNumPositions(void) { return GenericHashNumPositions(); }
 
-// TODO
-// Given a board position, generate all the moves available depending on whose
-// turn it is. Position is a 64 bit integer. For us, we will use the last 11
-// digut of this number. The 11th digit would represent the # Crows dropped (0 -
-// 6), and rest 10 digit would each correspond to a spot on the board (0 or 1 or
-// 2)
 int count_char_in_board(char board[], char c) {
     int count = 0;
     for (int i = 0; i < boardSize; i++) {
@@ -219,19 +168,15 @@ int check_upper_bound(int n_1, int bound) { return (n_1 > bound) ? -1 : 0; }
 // 1 if n1 < bound else 0
 int check_lower_bound(int n_1, int bound) { return (n_1 < bound) ? 1 : 0; }
 
-// TODO
-// Check 1027
+// Generates all moves available to the player whose turn it is. The first 10
+// entries of the unhashed board are the slots, and the 11th is the number of
+// crows dropped so far (0 - 6).
 static int MkaooaGenerateMoves(Position position,
                                Move moves[static kRegularSolverNumMovesMax]) {
-    // printf("\nIn generate move");
     char board[boardSize + 1];
     GenericHashUnhash(position, board);
     char turn = GenericHashGetTurn(position) == 1 ? C : V;
 
-    // NOTE: The following is an example of how possible moves were calculated
-    // for a piece in All Queens Chess. You will not need to write as much
-    // because pieces in Kaooa generally have much less moves available to them.
-    // You do not need to change the code above
     bool can_drop = board[10] < 6;
     int move_count;
     int possible_moves[4];
@@ -267,12 +212,9 @@ static int MkaooaGenerateMoves(Position position,
         } else if (turn == V && board[i] == BLANK &&
                    count_char_in_board(board, V) == 0) {
             // V's turn
-            // 1029
-            // printf("\nDEBUG: V's turn and no vultures on the board\n");
             // Drop a vulture
             moves[ret++] = MOVE_ENCODE(i, i);
         } else if (turn == V && board[i] == V) {
-            // TODO
             if (i < 5) {
                 // out-circle:
                 // direct move
@@ -346,17 +288,8 @@ static int MkaooaGenerateMoves(Position position,
         }
     }
 
-    // printf("DEBUG: End of generate moves");
-
     return ret;
 }
-
-// TODO: Checks if a given board position is Primitive.
-// A Primitive position is one that signals the end of the game.
-// Hint: At what point do we know that the game is lost?
-// The game ends when either the vulture captures 3 crows OR when the vulture is
-// trapped For our game, we would only return kLose or kUndecided (reasons
-// explained during meeting) check 1027
 
 bool is_in_impossible_trap(int impossible_trap[], int size, int value) {
     for (int i = 0; i < size; i++) {
@@ -367,12 +300,11 @@ bool is_in_impossible_trap(int impossible_trap[], int size, int value) {
     return false;
 }
 
+// The game ends when either the vulture has captured 3 crows or the vulture is
+// trapped. Returns only kLose or kUndecided.
 static Value MkaooaPrimitive(Position position) {
     char board[boardSize + 1];
     GenericHashUnhash(position, board);
-
-    // char another_board[boardSize + 1];
-    // GenericHashUnhash(position, another_board);
 
     if (board[10] - count_char_in_board(board, C) >= 3) {
         return kLose;
@@ -420,9 +352,6 @@ static Value MkaooaPrimitive(Position position) {
     return kUndecided;
 }
 
-// TODO: Takes in a Position and a Move, return a new Position (hashed) which is
-// generated from performing the MOVE to POSITION Refer to psuedocode in slack!
-
 int is_in_adjacent_positions(int *adjacent_positions, int size, int value) {
     for (int i = 0; i < size; i++) {
         if (adjacent_positions[i] == value) {
@@ -432,13 +361,9 @@ int is_in_adjacent_positions(int *adjacent_positions, int size, int value) {
     return 0;
 }
 
-// Check 1027
 static Position MkaooaDoMove(Position position, Move move) {
     char board[boardSize + 1];
     GenericHashUnhash(position, board);
-
-    // char another_board[boardSize + 1];
-    // GenericHashUnhash(position, another_board);
 
     int from, to;
     UnhashMove(move, &from, &to);
@@ -524,21 +449,6 @@ static bool MkaooaIsLegalPosition(Position position) {
     return crow_count <= board[10];
 }
 
-// MB TODO: Not considering symmetries rn, but think about if we actually need
-// this
-
-// static Position MkaooaGetCanonicalPosition(Position position) {
-//     char board[boardSize];
-//     GenericHashUnhash(position, board);
-
-//     return GenericHashHash(canonBoard, 1);
-// }
-
-// static PositionArray MkaooaGetCanonicalParentPositions(
-//     Position position) {
-//     return canonicalParents;
-// }
-
 static MoveArray MkaooaGenerateMovesGameplay(Position position) {
     Move moves[kRegularSolverNumMovesMax];
     int num_moves = MkaooaGenerateMoves(position, moves);
@@ -551,10 +461,9 @@ static MoveArray MkaooaGenerateMovesGameplay(Position position) {
     return ret;
 }
 
-// TODO: Takes in a POSITION, fills its string representation in the BUFFER.
+// Takes in a POSITION, fills its string representation in the BUFFER.
 // This is to display the board/position to the user when using GamesmanOne
 static int MkaooaPositionToString(Position position, char *buffer) {
-    // printf("\nIn PositionToString");
     char board[boardSize + 1];
     GenericHashUnhash(position, board);
     char turn = GenericHashGetTurn(position) == 1 ? C : V;
@@ -592,13 +501,12 @@ static int MkaooaPositionToString(Position position, char *buffer) {
     return 0;
 }
 
-// TODO: Takes in a MOVE, fills its string representation in the BUFFER.
+// Takes in a MOVE, fills its string representation in the BUFFER.
 // This is to display the move to the user when using GamesmanOne
 // The string representation of a move can be a 2-character string seperated by
 // a white space. Eg: 'X Y', where X is the source (0 - 9) and Y is the
 // destination (0 - 9) When X = Y, the move signifies dropping a piece
 static int MkaooaMoveToString(Move move, char *buffer) {
-    // printf("\nIn MoveToString");
     int from, to;
     UnhashMove(move, &from, &to);
 
@@ -630,25 +538,20 @@ static int MkaooaMoveToString(Move move, char *buffer) {
     return 0;
 }
 
-// TODO
-// Checks if string representing a move is valid
-// This is NOT the same as checking if a move is a valid move. Here you are only
-// supposed to check if a string is in the correct form
+// Checks if a string representing a move is in the correct form. This is NOT
+// the same as checking if the move itself is valid.
 static bool MkaooaIsValidMoveString(ReadOnlyString move_string) {
-    // printf("\nIn IsValidMoveString");
-    if (move_string[0] - '0' < 0 || move_string[0] - '0' > 9) {
-        return false;
-    } else if (move_string[2] - '0' < 0 || move_string[2] - '0' > 9) {
-        return false;
-    } else {
-        return true;
-    }
+    // String length must match the format "X Y".
+    if (strlen(move_string) != 3) return false;
+    if (move_string[0] < '0' || move_string[0] > '9') return false;
+    if (move_string[1] != ' ') return false;
+
+    return move_string[2] >= '0' && move_string[2] <= '9';
 }
 
-// TODO: Converts the string move a user entered into a Move gamesmanone can
+// Converts the string move a user entered into a Move gamesmanone can
 // understand internally.
 static Move MkaooaStringToMove(ReadOnlyString move_string) {
-    // printf("\nIn StringToMove");
     assert(MkaooaIsValidMoveString(move_string));
 
     int from = move_string[0] - '0';
@@ -657,8 +560,6 @@ static Move MkaooaStringToMove(ReadOnlyString move_string) {
     return MOVE_ENCODE(from, to);
 }
 
-// MB TODO: Can we just use All Queens Chess's unhash move and hash move?
-// If not, consult Robert/Quixo
 static void UnhashMove(Move move, int *from, int *to) {
     *from = (int)(move >> 5);
     *to = (int)(move & 0x1F);
@@ -693,22 +594,45 @@ static const UwapiRegular kKaooaUwapiRegular = {
 
 static const Uwapi kKaooaUwapi = {.regular = &kKaooaUwapiRegular};
 
-int kKaooaFormalPositionStrlen = 12;
+enum {
+    /** @brief Length of the formal position string. */
+    kKaooaFormalPositionStrlen = boardSize + 3,
+};
 
-// C -> 0, V -> 1 , all others mapped to -1. Initialized by InitPieceToIndex.
-// static int8_t kPieceToIndex[1];
-
-// static void InitPieceToIndex(void) {
-//     kPieceToIndex[(int)'C'] = 0;
-//     kPieceToIndex[(int)'V'] = 1;
-// }
-
-// static bool KaooaIsValidConfig(const int *config);
-
+// Formal position format:
+// """
+// [turn]_[board (10x)][number of crows placed so far]
+// """
 static bool KaooaIsLegalFormalPosition(ReadOnlyString formal_position) {
     // String length must match regular format.
-    (void)formal_position;
-    return true;
+    if (strlen(formal_position) != kKaooaFormalPositionStrlen) return false;
+
+    // The first char must be either 1 or 2.
+    if (formal_position[0] != '1' && formal_position[0] != '2') return false;
+    if (formal_position[1] != '_') return false;
+
+    int num_crows = 0, num_vultures = 0;
+    for (int i = 0; i < boardSize; ++i) {
+        switch (formal_position[i + 2]) {
+            case C:
+                ++num_crows;
+                break;
+            case V:
+                ++num_vultures;
+                break;
+            case BLANK:
+                break;
+            default:
+                return false;
+        }
+    }
+    if (num_vultures > MAX_VULTURE_COUNT) return false;
+
+    int num_crows_placed = formal_position[boardSize + 2] - '0';
+    if (num_crows_placed < 0 || num_crows_placed > MAX_CROW_COUNT) return false;
+
+    // There cannot be more crows on the board than ever placed.
+    return num_crows <= num_crows_placed;
 }
 
 static Position KaooaFormalPositionToPosition(ReadOnlyString formal_position) {
@@ -748,10 +672,6 @@ static CString KaooaPositionToAutoGuiPosition(Position position) {
     CStringAppend(&ret, n);
     return ret;
 }
-// static void UnpackMove(Move move, int *src, int *dest) {
-//     *dest = move % boardSize;
-//     *src = move / boardSize;
-// }
 
 static CString KaooaMoveToFormalMove(Position position, Move move) {
     (void)position;
