@@ -121,7 +121,7 @@ static void ParserError(const char *format, ...);
 static const char kDoc[] =
     "\nList of options:\n\n"
     "\t--data-path=PATH\tSpecify data path (default=\"data\")\n"
-    "\t-M, --memory=LIMIT\tSpecify heap memory limit in GiB (default=90%)\n"
+    "\t-M, --memory=LIMIT\tSpecify heap memory limit in GiB (0 or omitted=90%)\n"
     "\t-o, --output=PATH\tSpecify output file (default=stdout)\n"
     "\t--seed=SEED\tSpecify seed for PRNGs\n"
     "\t-f, --force\t\tForce re-solve/re-analyze\n"

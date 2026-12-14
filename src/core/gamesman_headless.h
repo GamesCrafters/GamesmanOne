@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief GAMESMAN headless mode.
- * @version 1.3.0
- * @date 2025-05-11
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -28,14 +26,37 @@
 #define GAMESMANONE_CORE_GAMESMAN_HEADLESS_H_
 
 /**
- * @brief The main entry point of the headless mode of GAMESMAN.
+ * @brief Runs the headless command given on the command line.
  *
- * @param argc Number of arguments passed in from the command line. Copied over
- * from the main function.
- * @param argv Array of arguments passed in from the command line. Copied over
- * from the main function.
- * @return 0 on successful exit, or
- * @return non-zero error code otherwise.
+ * @details Parses the command line with `HeadlessParseArguments`, checks the
+ * memory limit, redirects `stdout` if an output path is given, and runs the
+ * command. The first error ends the function, so the command is not run if the
+ * memory limit is invalid or the redirection fails. Other options and an
+ * omitted variant are handled as follows:
+ *
+ * - Variant: if omitted, `test` tests all variants and the other commands use
+ * the default variant of the game.
+ * - `--data-path`: used by `solve`, `analyze`, and `query`. The other commands
+ * always use the default path, `data`.
+ * - `--force`, `--quiet`, and `--verbose`: used by `solve` and `analyze`.
+ * `--verbose` takes precedence over `--quiet`.
+ * - `--memory`: used by `solve` and `analyze`, but checked for every command.
+ * A whole number of GiB, written with digits only. 0 selects the default limit
+ * of the solver, as if the option were omitted. The limit is invalid if its
+ * value is empty, is negative, contains other characters, or is too large for
+ * its number of bytes to fit in `size_t`.
+ * - `--seed`: used by `test`. If omitted, the current time is used.
+ *
+ * @note Help, usage, and version requests and invalid command lines end the
+ * process instead of returning. See `HeadlessParseArguments`.
+ *
+ * @param[in] argc Number of argument strings, including the program name.
+ * @param[in,out] argv Argument vector. `getopt_long` may reorder its entries.
+ *
+ * @pre The option parser is in its initial state.
+ *
+ * @return `kSuccess` on success, `kHeadlessError` if the memory limit is
+ * invalid, or an error code from redirecting the output or running the command.
  */
 int GamesmanHeadlessMain(int argc, char **argv);
 
