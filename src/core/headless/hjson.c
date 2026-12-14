@@ -31,14 +31,25 @@
 #include "core/types/base.h"
 #include "core/types/gamesman_status.h"
 
-static int AddStringHelper(json_object *dest, ReadOnlyString key,
-                           ReadOnlyString value) {
-    json_object *position_obj = json_object_new_string(value);
-    if (!position_obj) {
+// Sets `key` of `dest` to `value`, a newly created JSON value or `NULL` if its
+// allocation failed. Takes ownership of `value`, even on error.
+static int AddNewValueHelper(json_object *dest, ReadOnlyString key,
+                             json_object *value) {
+    if (!value) {
         return kMallocFailureError;
     }
 
-    return json_object_object_add(dest, key, position_obj);
+    int error = json_object_object_add(dest, key, value);
+    if (error) {
+        json_object_put(value);
+    }
+
+    return error;
+}
+
+static int AddStringHelper(json_object *dest, ReadOnlyString key,
+                           ReadOnlyString value) {
+    return AddNewValueHelper(dest, key, json_object_new_string(value));
 }
 
 int HeadlessJsonAddPosition(json_object *dest, ReadOnlyString formal_position) {
@@ -77,12 +88,8 @@ int HeadlessJsonAddValue(json_object *dest, Value value) {
 }
 
 int HeadlessJsonAddRemoteness(json_object *dest, int remoteness) {
-    json_object *remoteness_obj = json_object_new_int(remoteness);
-    if (!remoteness_obj) {
-        return kMallocFailureError;
-    }
-
-    return json_object_object_add(dest, "remoteness", remoteness_obj);
+    return AddNewValueHelper(dest, "remoteness",
+                             json_object_new_int(remoteness));
 }
 
 int HeadlessJsonAddMovesArray(json_object *dest, json_object *moves_array_obj) {
