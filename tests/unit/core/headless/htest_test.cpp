@@ -14,14 +14,12 @@
  *   - Current game: finalized with GameManagerFinalize() after every test.
  *
  * Games used:
- *   - Mock regular games, for everything that does not need a real game. Their
- *     graphs are small, so the solver tests every position.
- *   - "mttt": a small real regular game. Mocks share the tests' assumptions
- *     about the solver API, so one test runs the solver tests on a real game.
- *   - "quixo": a tier game with multiple variants (5x5, 4x4, 3x3 boards); only
- *     the smallest variant is tested individually to keep run time low.
- *     TODO: replace it with a mock tier game, except for one test, when the
- *     Tier Solver mock API is implemented.
+ *   - Mock regular and tier games, for everything that does not need a real
+ *     game. Their graphs are small, so the solver tests every position.
+ *   - "mttt" (regular) and "quixo" (tier): small real games. Mocks share the
+ *     tests' assumptions about the solver APIs, so one test per solver runs the
+ *     solver tests on a real game. Only the smallest variant of "quixo", the
+ *     3x3 board, is tested to keep run time low.
  *
  * Output is captured only by tests that check it. The other tests let the
  * solver print to stdout as usual.
@@ -63,13 +61,15 @@ using gamesman_test::Captured;
 using gamesman_test::kMockRegularTier;
 using gamesman_test::MockGame;
 using gamesman_test::MockGameGraph;
+using gamesman_test::MockSolver;
 using gamesman_test::MockVariantOption;
 using gamesman_test::SetVariantOptionCall;
 using gamesman_test::TinyRegular;
+using gamesman_test::TinyTier;
 
 namespace fs = std::filesystem;
 
-// A mock game tested by the regular solver.
+// A mock game, tested by the solver that each test selects.
 constexpr char kMockGameName[] = "mock_htest";
 
 // A small real game with a single variant, tested by the regular solver.
@@ -229,9 +229,9 @@ TEST_F(HeadlessTestTest, AnyNegativeVariantIdTestsAllVariants) {
     }
 }
 
-// Verifies that a single variant of a game with several variants can be
-// tested.
-TEST_F(HeadlessTestTest, MultiVariantGameSmallVariantsPass) {
+// Verifies that a single variant of a real tier game with several variants
+// passes the solver tests.
+TEST_F(HeadlessTestTest, RealTierGameSingleVariantPasses) {
     ASSERT_TRUE(IsInternalGameName(kVariantGameName));
     const int num_variants = GetNumVariants(kVariantGameName);
     ASSERT_GT(num_variants, kSmallestVariant);
@@ -243,12 +243,12 @@ TEST_F(HeadlessTestTest, MultiVariantGameSmallVariantsPass) {
 
 // Verifies that testing twice with the same seed gives the same result.
 TEST_F(HeadlessTestTest, SameSeedGivesSameResult) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    int first = HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
-                             kStandardVerbosity);
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, MockSolver::kTier, {TinyTier()});
+    mock.Register();
+    int first = HeadlessTest(kMockGameName, 0, kSeed, kStandardVerbosity);
     GameManagerFinalize();
-    int second = HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
-                              kStandardVerbosity);
+    int second = HeadlessTest(kMockGameName, 0, kSeed, kStandardVerbosity);
 
     EXPECT_EQ(first, kSuccess);
     EXPECT_EQ(second, first);
@@ -282,17 +282,23 @@ TEST_F(HeadlessTestTest, VerboseArgumentDoesNotAffectResult) {
 // Verifies that a regular game and a tier game can be tested one after the
 // other.
 TEST_F(HeadlessTestTest, CanTestDifferentGamesSequentially) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    // Default graph: its contents do not matter here.
-    MockGame mock(kMockGameName, {TinyRegular()});
-    mock.Register();
-
-    EXPECT_EQ(HeadlessTest(kMockGameName, -1, kSeed, kStandardVerbosity),
-              kSuccess);
-    GameManagerFinalize();
-    EXPECT_EQ(HeadlessTest(kVariantGameName, kSmallestVariant, kSeed,
-                           kStandardVerbosity),
-              kSuccess);
+    // Only one mock game may exist at a time, so each has its own scope.
+    {
+        // Default graph: its contents do not matter here.
+        MockGame regular("mock_htest_regular", {TinyRegular()});
+        regular.Register();
+        EXPECT_EQ(
+            HeadlessTest("mock_htest_regular", -1, kSeed, kStandardVerbosity),
+            kSuccess);
+    }
+    {
+        // Default graph: its contents do not matter here.
+        MockGame tier("mock_htest_tier", MockSolver::kTier, {TinyTier()});
+        tier.Register();
+        EXPECT_EQ(
+            HeadlessTest("mock_htest_tier", -1, kSeed, kStandardVerbosity),
+            kSuccess);
+    }
 }
 
 // =============================== Error paths ================================
@@ -335,23 +341,19 @@ TEST_F(HeadlessTestTest, FormalNameIsNotAcceptedAsInternalName) {
               kSuccess);
 }
 
-// Verifies that the first variant ID out of range fails.
-TEST_F(HeadlessTestTest, VariantIdEqualToNumVariantsFails) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    const int num_variants = GetNumVariants(kVariantGameName);
-    ASSERT_GE(num_variants, 1);
-
-    EXPECT_NE(
-        HeadlessTest(kVariantGameName, num_variants, kSeed, kStandardVerbosity),
-        kSuccess);
-}
-
-// Verifies that the largest variant ID fails.
-TEST_F(HeadlessTestTest, HugeVariantIdFails) {
-    ASSERT_TRUE(IsInternalGameName(kVariantGameName));
-    EXPECT_NE(
-        HeadlessTest(kVariantGameName, INT_MAX, kSeed, kStandardVerbosity),
-        kSuccess);
+// Verifies that variant IDs past the end fail, from the first one to the
+// largest possible one.
+TEST_F(HeadlessTestTest, VariantIdOutOfRangeFails) {
+    // Default graph: its contents do not matter here.
+    MockGame mock(kMockGameName, {TinyRegular()}, ThreeVariants());
+    mock.Register();
+    for (int variant_id : {3, INT_MAX}) {
+        SCOPED_TRACE("variant_id = " + std::to_string(variant_id));
+        EXPECT_NE(
+            HeadlessTest(kMockGameName, variant_id, kSeed, kStandardVerbosity),
+            kSuccess);
+        GameManagerFinalize();
+    }
 }
 
 // Verifies that a failed call does not affect the next one.
