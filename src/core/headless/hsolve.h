@@ -36,6 +36,14 @@
  * @note The tier solver skips solving when it opens a legacy read-only
  * database and returns `kSuccess`.
  *
+ * @warning The tier solver returns `kSuccess` even if it failed to solve some
+ * tiers, for example because they exceed `memlimit`. It prints a message for
+ * each tier that failed, skips the tiers that depend on it, and does not mark
+ * the game as solved.
+ *
+ * @todo The tier solver should fail on the first tier that exceeds the memory
+ * limit.
+ *
  * @param[in] game_name Internal name of the game.
  * @param[in] variant_id Variant index, or a negative value for the default.
  * @param[in] data_path Path to the data directory, or `NULL` to use `data`.
@@ -46,7 +54,9 @@
  * @param[in] memlimit Solver memory budget in bytes. Use 0 for the default
  * budget of approximately 90% of physical memory.
  *
- * @return `kSuccess` on success, or an initialization or solver error code.
+ * @return `kSuccess` on success, or if the tier solver failed to solve some
+ * tiers (see the warning above). Otherwise, an initialization or solver error
+ * code.
  */
 int HeadlessSolve(ReadOnlyString game_name, int variant_id,
                   ReadOnlyString data_path, bool force, int verbose,
