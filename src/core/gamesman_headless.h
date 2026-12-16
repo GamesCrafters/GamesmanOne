@@ -31,7 +31,9 @@
  * @details Parses the command line with `HeadlessParseArguments`, checks the
  * memory limit, redirects `stdout` if an output path is given, and runs the
  * command. The first error ends the function, so the command is not run if the
- * memory limit is invalid or the redirection fails. Other options and an
+ * memory limit is invalid or the redirection fails. An invalid memory limit is
+ * reported before the output file is opened, so an existing file is left
+ * unchanged. Other options and an
  * omitted variant are handled as follows:
  *
  * - Variant: if omitted, `test` tests all variants and the other commands use
