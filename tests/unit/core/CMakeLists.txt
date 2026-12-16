@@ -2,6 +2,7 @@ add_subdirectory(data_structures)
 add_subdirectory(db)
 add_subdirectory(hash)
 add_subdirectory(headless)
+add_subdirectory(solvers)
 add_subdirectory(types)
 
 add_library_test(gamesman_memory_test gamesman_memory
@@ -32,4 +33,12 @@ add_library_test(game_manager_test gamesman_core
     game_manager_test.cpp
     EXTRA_LIBS
     gamesman_mock_games
+)
+
+add_library_test(gamesman_headless_test gamesman_core
+    SOURCES
+    gamesman_headless_test.cpp
+    EXTRA_LIBS
+    gamesman_mock_games
+    json-c
 )

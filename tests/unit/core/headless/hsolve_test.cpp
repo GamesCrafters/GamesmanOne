@@ -512,9 +512,6 @@ TEST_F(HeadlessSolveTest, DataPathIsRegularFileFails) {
 TEST_F(HeadlessSolveTest, MemoryLimitTooSmallFails) {
     // Default graph: its contents do not matter here.
     MockGame mock(kMockGameName, {TinyRegular()});
-    // Without this function, the strategy that needs the least memory is not
-    // available. It could fit in a tiny budget because the graph is so small.
-    mock.regular_solver_api().GetCanonicalParentPositions = nullptr;
     mock.Register();
 
     EXPECT_EQ(HeadlessSolve(kMockGameName, -1, data_path_.c_str(), false,
@@ -527,9 +524,6 @@ TEST_F(HeadlessSolveTest, MemoryLimitTooSmallFails) {
 TEST_F(HeadlessSolveTest, TierGameMemoryLimitTooSmallSolvesNothing) {
     // Default graph: its contents do not matter here.
     MockGame mock(kMockGameName, MockSolver::kTier, {TinyTier()});
-    // Without this function, the strategy that needs the least memory is not
-    // available. It could fit in a tiny budget because the graph is so small.
-    mock.tier_solver_api().GetCanonicalParentPositions = nullptr;
     // Counts the positions that the solver scans.
     mock.tier_solver_api().Primitive = &CountingTierPrimitive;
     mock.Register();
@@ -547,8 +541,6 @@ TEST_F(HeadlessSolveTest, TierGameMemoryLimitTooSmallSolvesNothing) {
 TEST_F(HeadlessSolveTest, ValidSolveAfterSolverFailure) {
     // Default graph: its contents do not matter here.
     MockGame mock(kMockGameName, {TinyRegular()});
-    // See MemoryLimitTooSmallFails.
-    mock.regular_solver_api().GetCanonicalParentPositions = nullptr;
     mock.Register();
     ASSERT_NE(HeadlessSolve(kMockGameName, -1, data_path_.c_str(), false,
                             kQuiet, kTooSmallMemlimit),
