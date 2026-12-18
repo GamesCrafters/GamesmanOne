@@ -8,6 +8,7 @@
 - All identifiers must be highlighted as inline code using Markdown syntax by enclosing them in backticks. Always prefer Markdown syntax to inline tagging (such as `@c`).
 - Project-wide 80-character line width limit also applies to comment blocks unless doing so is impossible or significantly reduces readability.
 - There should be exactly one empty line above each out-of-line comment block, including one-liners and those inside structs and enums, with the only exception of the file headers, where no empty lines should be left.
+- Every Markdown list (bulleted or numbered) inside a comment block must have an empty line before its first item and an empty line after its last item. This lets the VS Code mouse hover popup render the list correctly.
 
 ## 2. File rules
 - All files headers should use the same format that includes the following tags in the exact order: `@file`, `@author`, `@brief`, `@copyright`. Do not include any other tags.

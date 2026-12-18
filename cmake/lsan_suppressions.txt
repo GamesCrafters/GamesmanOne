@@ -1,0 +1,13 @@
+# Leaks that LeakSanitizer ignores when the ci-asan and ci-asan-st test presets
+# run. List only leaks in system libraries and third-party runtimes. Fix leaks
+# in GamesmanOne instead of adding them here.
+#
+# Each entry ignores every leak whose allocation stack contains a function that
+# matches the pattern, so use the most specific function name available.
+
+# libomp occasionally leaks a 512-byte string while it starts up.
+leak:__kmp_register_library_startup
+
+# macOS libraries leak in the child process after a fork(), which includes every
+# GoogleTest death test.
+leak:libSystem_atfork_child

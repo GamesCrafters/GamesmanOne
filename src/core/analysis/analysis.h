@@ -27,11 +27,11 @@
 #ifndef GAMESMANONE_CORE_ANALYSIS_ANALYSIS_H_
 #define GAMESMANONE_CORE_ANALYSIS_ANALYSIS_H_
 
-#include <stdalign.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
+#include "core/concurrency.h"
 #include "core/constants.h"
 #include "core/gamesman_memory.h"
 #include "core/types/base.h"
@@ -110,10 +110,10 @@ typedef struct Analysis {
 
 /**
  * @brief Analysis padded to cache line size for efficient multithreaded access
- * in an array.
+ * in an array. Not padded if OpenMP is disabled.
  */
 typedef struct CacheAlignedAnalysis {
-    alignas(GM_CACHE_LINE_SIZE) Analysis data; /**< Cache-line-aligned data. */
+    ALIGNAS_CACHE_LINE_IF_OMP Analysis data; /**< Analysis data. */
 } CacheAlignedAnalysis;
 
 /**

@@ -25,9 +25,12 @@
 #ifndef GAMESMANONE_CORE_CONCURRENCY_H_
 #define GAMESMANONE_CORE_CONCURRENCY_H_
 
+#include <stdalign.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "config.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -152,6 +155,18 @@ typedef enum {
  */
 #define PRAGMA_OMP(expression) PRAGMA(omp expression)
 
+/**
+ * @brief Aligns a struct member to the cache line size.
+ *
+ * @details Put this before the first member of a struct that is used as a
+ * per-thread array element to prevent false sharing between threads.
+ *
+ * @warning The layout of a struct that uses this macro depends on whether
+ * OpenMP is enabled. All translation units that share such a struct must be
+ * compiled with the same OpenMP setting.
+ */
+#define ALIGNAS_CACHE_LINE_IF_OMP alignas(GM_CACHE_LINE_SIZE)
+
 #else  // _OPENMP not defined.
 
 /**
@@ -161,6 +176,13 @@ typedef enum {
  * @param[in] expression The OpenMP expression.
  */
 #define PRAGMA_OMP(expression)
+
+/**
+ * @brief Aligns a struct member to the cache line size. Does nothing when
+ * OpenMP is disabled, because there is no false sharing with only one thread
+ * and memory allocators do not guarantee cache line alignment in this case.
+ */
+#define ALIGNAS_CACHE_LINE_IF_OMP
 
 /**
  * @brief Concurrent boolean type.

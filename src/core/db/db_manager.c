@@ -45,7 +45,7 @@ static bool IsValidDbName(ReadOnlyString name) {
     bool terminates = false;
     // LCOV_EXCL_BR_START: Covered by InitUnterminatedFormalNameDeath
     for (int i = 0; i < kDbFormalNameLengthMax + 1; ++i) {
-        // LCOV_EXCL_STOP
+        // LCOV_EXCL_BR_STOP
         if (name[i] == '\0') {
             terminates = true;
             break;
@@ -67,7 +67,8 @@ static bool IsValidDbName(ReadOnlyString name) {
 }
 
 static bool BasicDbApiImplemented(const Database *db) {
-    // LCOV_EXCL_START: Covered by InitInvalidFormalNameDeath
+    // LCOV_EXCL_START: Covered by InitEmptyFormalNameDeath and
+    // InitUnterminatedFormalNameDeath.
     if (!IsValidDbName(db->formal_name)) {
         fprintf(stderr,
                 "BasicDbApiImplemented: (BUG) A Database does not have its "
