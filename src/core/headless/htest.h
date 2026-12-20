@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief Game testing functionality of headless mode.
- * @version 1.0.0
- * @date 2025-05-10
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -30,16 +28,18 @@
 #include "core/types/base.h"
 
 /**
- * @brief Tests the game of name \p game_name and variant index \p variant_id
- * using \p seed as the seed for PRNGs if needed.
+ * @brief Runs solver tests for one or all variants of a game.
  *
- * @param game_name Name of the game used internally by GAMESMAN.
- * @param variant_id Index of the variant to solve for. Pass a negative value to
- * test the default variant.
- * @param seed Seed for PRNGs.
- * @param verbose Currently has no effect regardless of the value passed in.
- * @return kSuccess if all tests are passed,
- * @return non-zero error code otherwise.
+ * @details When testing all variants, the function tests them in index order
+ * and stops at the first error.
+ *
+ * @param[in] game_name Internal name of the game.
+ * @param[in] variant_id Variant index, or a negative value to test all.
+ * @param[in] seed Pseudorandom seed supplied to the solver for each variant.
+ * @param[in] verbose Reserved. Solver tests currently use verbosity level 1.
+ *
+ * @return `kSuccess` if all requested tests pass, or the first initialization
+ * or solver test error code.
  */
 int HeadlessTest(ReadOnlyString game_name, int variant_id, long seed,
                  int verbose);

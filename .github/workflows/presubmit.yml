@@ -210,7 +210,7 @@ jobs:
 
             # Unit test files
             case "$file" in
-              tests/CMakeLists.txt|tests/unit/*) unit_test_changed=true ;;
+              tests/CMakeLists.txt|tests/unit/*|tests/concurrency/*|tests/common/*) unit_test_changed=true ;;
             esac
 
             # E2E test infrastructure
@@ -340,7 +340,10 @@ jobs:
           ./gamesman_setup.sh --install-deps
 
       - name: Run Unit Testing Workflow
-        run: cmake --workflow --preset ${{ matrix.preset }}
+        run: |
+          # Run one test per available core. Workflow presets don't accept -j.
+          export CTEST_PARALLEL_LEVEL="$(getconf _NPROCESSORS_ONLN)"
+          cmake --workflow --preset ${{ matrix.preset }}
 
   # ==========================================
   # JOB 2: E2E Game Tests

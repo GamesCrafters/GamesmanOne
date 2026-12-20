@@ -173,7 +173,11 @@
     {
       "name": "ci-asan-test",
       "inherits": "base-test",
-      "configurePreset": "ci-asan"
+      "configurePreset": "ci-asan",
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1",
+        "LSAN_OPTIONS": "suppressions=${sourceDir}/cmake/lsan_suppressions.txt:print_suppressions=0"
+      }
     },
     {
       "name": "ci-asan-st-test",

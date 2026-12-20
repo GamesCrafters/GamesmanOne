@@ -286,6 +286,8 @@ cmake --workflow --preset ci-asan
 ctest --preset ci-asan-test
 ```
 
+The `ci-asan-test` and `ci-asan-st-test` presets also check for memory leaks with LeakSanitizer, on both Linux and macOS. macOS leaves this check off by default, so plain `ctest` in the build folder does not report leaks there: use the presets. Leaks in system libraries and third-party runtimes that we cannot fix are listed in [`cmake/lsan_suppressions.txt`](../cmake/lsan_suppressions.txt). Do not add leaks in GamesmanOne to that list.
+
 ### End-to-End (E2E) Tests
 
 E2E tests verify the behavior of the complete compiled `gamesman` binary, exercising the full pipeline from command invocation to output. They are written in **Python using pytest** and live under [`tests/e2e/`](../tests/e2e/).

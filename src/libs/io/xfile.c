@@ -287,8 +287,13 @@ MkdirRecursiveStatus MkdirRecursive(const char *path) {
     int ret = kMkdirRecursiveSuccess;
     errno = 0;
 
-    // Copy string so it's mutable
+    // An empty path has no directories to create.
     size_t path_length = strlen(path);
+    if (path_length == 0) {
+        return kMkdirRecursiveSuccess;
+    }
+
+    // Copy string so it's mutable
     char *path_copy = (char *)malloc(path_length + 1);
     if (path_copy == NULL) {
         ret = kMkdirRecursiveErrOom;

@@ -85,6 +85,10 @@ typedef struct UwapiRegular {
      *
      * @details Returns `kUndecided` otherwise.
      *
+     * @note Never returns `kDraw`. A draw means that both players can keep
+     * playing forever but neither can force a win or a tie, so it can only be
+     * determined by solving the game.
+     *
      * @note Assumes `position` is valid. Results in undefined behavior
      * otherwise.
      *
@@ -189,6 +193,9 @@ typedef struct UwapiRegular {
      * (non-terminal) position in tic-tac-toe can be represented using digits
      * 1 through 9, with the cells on the board labeled 1-9 in row-major order.
      *
+     * @note This function is optional. If it is not implemented, the AutoGUI
+     * move returned by `MoveToAutoGuiMove` is used as the formal move.
+     *
      * @note The caller of this function is responsible for destroying the
      * `CString` returned.
      *
@@ -222,10 +229,9 @@ typedef struct UwapiRegular {
      * @param[in] move The move.
      *
      * @return The AutoGUI move as a dynamically allocated `CString`
-     * corresponding to the given `move` at the given `position`. Returns the
-     * "null" `CString`, which can be tested with the `CStringIsNull()`
-     * function, if `move` is a multipart move. Returns a "null" `CString` on
-     * error.
+     * corresponding to the given `move` at the given `position`. Returns an
+     * empty string if `move` is a multipart move. Returns a "null" `CString`,
+     * which can be tested using the `CStringIsNull()` function, on error.
      *
      * @see https://github.com/GamesCrafters/GamesmanUni
      */

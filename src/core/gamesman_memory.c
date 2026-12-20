@@ -24,6 +24,7 @@
 #include "core/gamesman_memory.h"
 
 #include <lzma.h>
+#include <stdalign.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -149,20 +150,20 @@ static size_t NextMultiple(size_t n, size_t mult) {
 
 // Assumes alignment is either 0 or a valid amount.
 static size_t GetHeaderSize(size_t alignment) {
+    // The header size must be a multiple of the alignment guaranteed by malloc.
+    // Otherwise, the space after the header may be misaligned. This also
+    // handles the case when alignment is 0.
+    if (alignof(max_align_t) > alignment) {
+        alignment = alignof(max_align_t);
+    }
+
 #ifdef _OPENMP
-    // This also handles the case when alignment is 0.
     if (GM_CACHE_LINE_SIZE > alignment) {
         alignment = GM_CACHE_LINE_SIZE;
     }
+#endif  // _OPENMP
 
     return NextMultiple(sizeof(AllocHeader), alignment);
-#else
-    if (alignment) {
-        return NextMultiple(sizeof(AllocHeader), alignment);
-    }
-
-    return sizeof(AllocHeader);
-#endif  // _OPENMP
 }
 
 static void WriteHeader(void *dest, const AllocHeader *header) {

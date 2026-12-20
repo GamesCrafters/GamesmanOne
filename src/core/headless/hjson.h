@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Json parser helper method collection for headless mode.
- * @version 1.1.0
- * @date 2024-10-21
+ * @brief Helpers for building headless JSON responses.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -32,77 +30,132 @@
 #include "core/types/base.h"
 
 /**
- * @brief Adds {"position: <FORMAL_POSITION>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `position` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] formal_position Formal position string.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddPosition(json_object *dest, ReadOnlyString formal_position);
 
 /**
- * @brief Adds {"autoguiPosition: <AUTOGUI_POSITION>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `autoguiPosition` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] autogui_position AutoGUI position string.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddAutoGuiPosition(json_object *dest,
                                    ReadOnlyString autogui_position);
 
 /**
- * @brief Adds {"move: <FORMAL_MOVE>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `move` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] formal_move Formal move string.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddMove(json_object *dest, ReadOnlyString formal_move);
 
 /**
- * @brief Adds {"autoguiMove: <AUTOGUI_MOVE>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `autoguiMove` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] autogui_move AutoGUI move string.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddAutoGuiMove(json_object *dest, ReadOnlyString autogui_move);
 
 /**
- * @brief Adds {"from: <FROM>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `from` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] from AutoGUI position string before the part-move.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddFrom(json_object *dest, ReadOnlyString from);
 
 /**
- * @brief Adds {"to: <TO>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `to` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] to AutoGUI position string after the part-move.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddTo(json_object *dest, ReadOnlyString to);
 
 /**
- * @brief Adds {"full: <FULL>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `full` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] full Formal string for the full move completed by this
+ * part-move.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddFull(json_object *dest, ReadOnlyString full);
 
 /**
- * @brief Adds {"value: <VALUE>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `positionValue` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] value Position value. Negative values are written as
+ * `unsolved`. Other values must be valid indices into `kValueStrings`.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddValue(json_object *dest, Value value);
 
 /**
- * @brief Adds {"remoteness: <REMOTENESS>"} to the DEST json object.
- * @return 0 on success, non-zero error code otherwise.
+ * @brief Sets the `remoteness` field of the destination JSON object.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] remoteness Remoteness value to write as a JSON integer.
+ *
+ * @return 0 on success, `kMallocFailureError` if allocating the JSON value
+ * fails, or a negative JSON-C error code if setting the field fails.
  */
 int HeadlessJsonAddRemoteness(json_object *dest, int remoteness);
 
 /**
- * @brief Adds {"moves: MOVES_ARRAY_OBJ"} to the DEST json object.
+ * @brief Sets the `moves` field of the destination JSON object.
  *
- * @param dest Destination object.
- * @param move_array_obj A json object that contains an array of moves and
- * outcomes. Must be of type json_type_array.
- * @return 0 on success, non-zero error code otherwise.
+ * @note On success, `dest` takes ownership of the supplied reference.
+ * The caller retains ownership on error.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] moves_array_obj JSON array of moves and their resulting
+ * positions, or `NULL` to write JSON null.
+ *
+ * @return 0 on success or a negative JSON-C error code.
  */
 int HeadlessJsonAddMovesArray(json_object *dest, json_object *moves_array_obj);
 
 /**
- * @brief Adds {"partMoves: PARTMOVES_ARRAY_OBJ"} to the DEST json object.
+ * @brief Sets the `partMoves` field of the destination JSON object.
  *
- * @param dest Destination object.
- * @param move_array_obj A json object that contains an array of part-moves.
- * Must be of type json_type_array.
- * @return 0 on success, non-zero error code otherwise.
+ * @note On success, `dest` takes ownership of the supplied reference.
+ * The caller retains ownership on error.
+ *
+ * @param[in,out] dest Destination of type `json_type_object`.
+ * @param[in] partmoves_array_obj JSON array of part-move edges, or
+ * `NULL` to write JSON null.
+ *
+ * @return 0 on success or a negative JSON-C error code.
  */
 int HeadlessJsonAddPartmovesArray(json_object *dest,
                                   json_object *partmoves_array_obj);

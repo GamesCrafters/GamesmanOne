@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Command line parsing module for headless mode.
- * @version 1.3.0
- * @date 2025-05-11
+ * @brief Command-line parsing for headless mode.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -27,57 +25,59 @@
 #ifndef GAMESMANONE_CORE_HEADLESS_HPARSER_H_
 #define GAMESMANONE_CORE_HEADLESS_HPARSER_H_
 
-/*
- * Headless Commands:
- * solve <game> [<variant_id>]    // solve and analyze game.
- * analyze <game> [<variant_id>]  // analyze only, assuming solved.
- * test <game> [<variant_id>]     // test game variant or all variants.
- *
- * query <game> <variant_id> <position>  // get detailed position response.
- * getstart <game> [<variant_id>]        // get starting position.
- * getrandom <game> [<variant_id>]       // get a random position.
- *
- * Options:
- * --data-path=<path>
- * -M<limit>, --memory=<limit>  // in GiB
- * -o, --output=<path>
- * --seed=<seed>  // only effective when testing
- * -f, --force    // only effective when solving/analyzing
- * -q, --quiet    // only effective when solving/analyzing
- * -v, --verbose  // only effective when solving/analyzing
- * -V, --version  // automatic
- *     --usage    // automatic
- * -?, --help     // automatic
- */
-
-/** @brief Enumeration of all possible actions in headless mode. */
+/** @brief Actions recognized by the headless command-line parser. */
 enum HeadlessAction {
-    kInvalidHeadlessAction = -1, /**< Invalid. */
-    kHeadlessSolve,              /**< Solve. */
-    kHeadlessAnalyze,            /**< Analyze. */
-    kHeadlessTest,               /**< Test. */
-    kHeadlessQuery,              /**< Query position. */
-    kHeadlessGetStart,           /**< Get start position. */
-    kHeadlessGetRandom,          /**< Get random position. */
-    kNumHeadlessActions,         /**< Number of all valid actions. */
+    kInvalidHeadlessAction = -1, /**< No recognized command. */
+    kHeadlessSolve = 0,          /**< Solve a game variant. */
+    kHeadlessAnalyze = 1,        /**< Analyze a game variant. */
+    kHeadlessTest = 2,           /**< Test one or all game variants. */
+    kHeadlessQuery = 3,          /**< Query a specific position. */
+    kHeadlessGetStart = 4,       /**< Print the initial position. */
+    kHeadlessGetRandom = 5,      /**< Print a random legal position. */
+    kNumHeadlessActions = 6,     /**< Number of recognized actions. */
 };
 
-/** @brief Collection of all arguments used for command line parsing. */
+/**
+ * @brief Parsed headless command, arguments, and options.
+ *
+ * String fields borrow their storage from the original argument strings.
+ * Omitted string options are `NULL` and unset flags are zero.
+ */
 typedef struct HeadlessArguments {
-    char *command;    /**< User command. See Headless Commands for details. */
-    char *game;       /**< Game name. */
-    char *variant_id; /**< Variant index. */
-    char *position;   /**< Position to query. */
-    char *data_path;  /**< Path to the "data" directory, NULL for default. */
-    char *memlimit;   /**< Heap memory limit, NULL for default (90%). */
-    char *output;     /**< Path to output file, defaults to stdout if NULL. */
-    char *seed;       /**< Seed for PRNGs, defaults to current system time. */
-    int action;       /**< Action to take. */
-    int force;        /**< Whether to force solve/analyze. */
-    int verbose;      /**< Whether to print additional output. */
-    int quiet;        /**< Whether to give no output. */
+    char *command;    /**< Command name. */
+    char *game;       /**< Internal game name. */
+    char *variant_id; /**< Variant index as text, or `NULL` if omitted. */
+    char *position;   /**< Formal position string for `query`. */
+    char *data_path;  /**< Data directory from `--data-path`. */
+    char *memlimit;   /**< Memory budget in GiB as text from `--memory`. */
+    char *output;     /**< Path for redirected output from `--output`. */
+    char *seed;       /**< Solver test seed as text from `--seed`. */
+    int action;       /**< Parsed `HeadlessAction` value. */
+    int force;        /**< Whether `--force` was supplied. */
+    int verbose;      /**< Whether `--verbose` was supplied. */
+    int quiet;        /**< Whether `--quiet` was supplied. */
 } HeadlessArguments;
 
+/**
+ * @brief Parses options and positional arguments for a headless command.
+ *
+ * @details The `query` command requires a game name, variant index, and
+ * formal position. The `solve`, `analyze`, `test`, `getstart`, and
+ * `getrandom` commands require a game name and accept an optional variant
+ * index. Numeric values are returned as strings for the caller to convert.
+ * Options may appear anywhere before an argument of `--`, which ends the
+ * options. Use it before a position that begins with a dash.
+ * The version option prints the version and exits with status 0. Help and
+ * usage requests print usage and exit with status 0. Invalid options,
+ * commands, and argument counts exit with `kHeadlessError`.
+ *
+ * @param[in] argc Number of argument strings, including the program name.
+ * @param[in,out] argv Argument vector. `getopt_long` may reorder its entries.
+ *
+ * @pre The option parser is in its initial state.
+ *
+ * @return Parsed arguments by value, with strings borrowed from `argv`.
+ */
 HeadlessArguments HeadlessParseArguments(int argc, char **argv);
 
 #endif  // GAMESMANONE_CORE_HEADLESS_HPARSER_H_

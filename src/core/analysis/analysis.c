@@ -121,9 +121,12 @@ int AnalysisWrite(const Analysis *analysis, int fd) {
 }
 
 int AnalysisRead(Analysis *analysis, int fd) {
-    gzFile file = GuardedGzdopen(fd, "rb");
+    // gzclose() frees the stream, but also closes its file descriptor. Give the
+    // stream a duplicate so that the original stays open for the caller.
+    int gzfd = dup(fd);
+    gzFile file = GuardedGzdopen(gzfd, "rb");
     int error = GuardedGzread(file, analysis, sizeof(*analysis), false);
-    // No need to close the file as it will be closed as fd by the caller.
+    GuardedGzclose(file);
     return error;
 }
 

@@ -377,16 +377,17 @@ static int RegularSolverAnalyze(void *aux) {
         (const RegularSolverAnalyzeOptions *)aux;
     RegularSolverAnalyzeOptions sanitized = SanitizeAnalyzeOptions(options);
     if (!TierAnalyzerInit(&current_api, sanitized.memlimit)) {
+        GamesmanFree(analysis);
         return kMallocFailureError;
     }
 
     int error = TierAnalyzerAnalyze(analysis, kDefaultTier, sanitized.force);
     TierAnalyzerFinalize();
-    if (error == 0 && sanitized.verbose > 0) {
+    if (error != kSuccess) {
+        fprintf(stderr, "RegularSolverAnalyze: failed with code %d\n", error);
+    } else if (sanitized.verbose > 0) {
         printf("\n--- Game analyzed ---\n");
         AnalysisPrintEverything(stdout, analysis);
-    } else {
-        fprintf(stderr, "RegularSolverAnalyze: failed with code %d\n", error);
     }
 
     GamesmanFree(analysis);
@@ -434,7 +435,7 @@ static Value RegularSolverGetValue(TierPosition tier_position) {
     int error = DbManagerProbeInit(&probe);
     if (error != 0) {
         NotReached(
-            "RegularSolverGetRemoteness: failed to initialize DbProbe, most "
+            "RegularSolverGetValue: failed to initialize DbProbe, most "
             "likely ran out of memory");
     }
     Value ret = DbManagerProbeValue(&probe, canonical);

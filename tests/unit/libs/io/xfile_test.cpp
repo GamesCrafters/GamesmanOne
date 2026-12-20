@@ -683,6 +683,13 @@ TEST(MkdirRecursiveTest, ReturnsSuccessForConsecutiveSlashes) {
     rmdir("ConsecutiveSlashTest");
 }
 
+TEST(MkdirRecursiveTest, ReturnsSuccessForEmptyPath) {
+    // An empty path has no directories to create. For example, to create the
+    // parent directory of "/file", a caller may remove "/file" from the path,
+    // which leaves an empty string.
+    EXPECT_EQ(MkdirRecursive(""), kMkdirRecursiveSuccess);
+}
+
 TEST(MkdirRecursiveTest, ReturnsInvalidParamForNull) {
     EXPECT_EQ(MkdirRecursive(nullptr), kMkdirRecursiveErrInvalidParam);
 }

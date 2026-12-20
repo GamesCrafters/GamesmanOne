@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Implementation of the analyze functionality of headless mode.
- * @version 2.0.0
- * @date 2025-03-31
+ * @brief Dispatches headless game analysis to the selected solver.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -28,7 +26,6 @@
 
 #include <assert.h>
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdio.h>
 
 #include "core/game_manager.h"
@@ -43,7 +40,7 @@
 
 static void *GenerateAnalyzeOptions(bool force, int verbose, size_t memlimit) {
     const Game *game = GameManagerGetCurrentGame();
-    assert(game != NULL);
+    assert(game);  // LCOV_EXCL_BR_LINE
     if (game->solver == &kRegularSolver) {
         RegularSolverAnalyzeOptions *options =
             (RegularSolverAnalyzeOptions *)SafeMalloc(
@@ -52,7 +49,9 @@ static void *GenerateAnalyzeOptions(bool force, int verbose, size_t memlimit) {
         options->verbose = verbose;
         options->memlimit = memlimit;
         return (void *)options;
+        // LCOV_EXCL_BR_START: last possible case unless there's a bug
     } else if (game->solver == &kTierSolver) {
+        // LCOV_EXCL_BR_STOP
         TierSolverAnalyzeOptions *options =
             (TierSolverAnalyzeOptions *)SafeMalloc(
                 sizeof(TierSolverAnalyzeOptions));
@@ -62,15 +61,19 @@ static void *GenerateAnalyzeOptions(bool force, int verbose, size_t memlimit) {
         return (void *)options;
     }
 
+    // LCOV_EXCL_START: unreachable in normal execution
     NotReached("GenerateAnalyzeOptions: no valid solver found");
     return NULL;
+    // LCOV_EXCL_STOP
 }
 
 int HeadlessAnalyze(ReadOnlyString game_name, int variant_id,
                     ReadOnlyString data_path, bool force, int verbose,
                     size_t memlimit) {
     int error = HeadlessInitSolver(game_name, variant_id, data_path);
-    if (error != 0) return error;
+    if (error != 0) {
+        return error;
+    }
 
     void *options = GenerateAnalyzeOptions(force, verbose, memlimit);
     error = SolverManagerAnalyze(options);
