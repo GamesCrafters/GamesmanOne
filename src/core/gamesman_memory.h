@@ -47,7 +47,10 @@ static_assert((GM_CACHE_LINE_SIZE & (GM_CACHE_LINE_SIZE - 1)) == 0,
  * @brief Options for configuring a `GamesmanAllocator`.
  */
 typedef struct GamesmanAllocatorOptions {
-    /** Alignment in bytes, or 0 for default alignment. */
+    /** Alignment in bytes, or 0 for default alignment. The default is
+     * `GM_CACHE_LINE_SIZE` if Gamesman is built with multithreading enabled, or
+     * `alignof(max_align_t)` otherwise. Set this explicitly for types that
+     * require a larger alignment. */
     size_t alignment;
 
     /** Maximum memory pool size in bytes. */

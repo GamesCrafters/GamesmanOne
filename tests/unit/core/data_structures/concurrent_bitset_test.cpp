@@ -4,6 +4,9 @@
  * @author Robert Shi (robertyishi@berkeley.edu): prompts and code review
  * @brief Unit and component tests for ConcurrentBitset.
  *
+ * @details Tests that create threads live in
+ * tests/concurrency/core/data_structures/concurrent_bitset_test.cpp.
+ *
  * @copyright GamesCrafters research and development group
  * SPDX-License-Identifier: GPL-3.0-or-later
  * (see root COPYING file or accompanying source file)
@@ -20,7 +23,6 @@ extern "C" {
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <thread>
 #include <vector>
 
 #include "core/data_structures/concurrent_bitset.h"
@@ -82,7 +84,7 @@ TEST(ConcurrentBitsetTest, MemRequiredBoundary) {
 // destroyed.
 TEST(ConcurrentBitsetTest, CreateMtValid) {
     const int64_t expected_bits = 100;
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(expected_bits);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(expected_bits);
 
     ASSERT_NE(bitset, nullptr) << "Bitset creation should succeed for a valid "
                                   "positive number of bits.";
@@ -106,7 +108,7 @@ TEST(ConcurrentBitsetTest, CreateMtValid) {
 // object with a bit count of 0, which can be safely destroyed without memory
 // leaks.
 TEST(ConcurrentBitsetTest, CreateMtZeroBits) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(0);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(0);
 
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation should succeed even when requesting 0 bits.";
@@ -119,7 +121,7 @@ TEST(ConcurrentBitsetTest, CreateMtZeroBits) {
 // Verifies that requesting a bitset with a negative number of bits fails
 // gracefully and returns a null pointer as specified in the documentation.
 TEST(ConcurrentBitsetTest, CreateMtNegative) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(-1);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(-1);
 
     EXPECT_EQ(bitset, nullptr) << "Bitset creation must return nullptr when a "
                                   "negative number of bits is requested.";
@@ -135,7 +137,7 @@ TEST(ConcurrentBitsetTest, CreateMtNegative) {
 // allocation and successfully creates a valid bitset.
 TEST(ConcurrentBitsetTest, CreateAllocatorMtNullAllocator) {
     const int64_t expected_bits = 100;
-    ConcurrentBitset* bitset =
+    ConcurrentBitset *bitset =
         ConcurrentBitsetCreateAllocatorMt(expected_bits, nullptr);
 
     ASSERT_NE(bitset, nullptr)
@@ -152,12 +154,12 @@ TEST(ConcurrentBitsetTest, CreateAllocatorMtNullAllocator) {
 TEST(ConcurrentBitsetTest, CreateAllocatorMtValidAllocator) {
     GamesmanAllocatorOptions options;
     GamesmanAllocatorOptionsSetDefaults(&options);
-    GamesmanAllocator* allocator = GamesmanAllocatorCreate(&options);
+    GamesmanAllocator *allocator = GamesmanAllocatorCreate(&options);
     ASSERT_NE(allocator, nullptr)
         << "Allocator creation must succeed for the test setup.";
 
     const int64_t expected_bits = 128;
-    ConcurrentBitset* bitset =
+    ConcurrentBitset *bitset =
         ConcurrentBitsetCreateAllocatorMt(expected_bits, allocator);
 
     ASSERT_NE(bitset, nullptr)
@@ -176,12 +178,12 @@ TEST(ConcurrentBitsetTest, CreateAllocatorMtOutOfMemory) {
     GamesmanAllocatorOptions options;
     GamesmanAllocatorOptionsSetDefaults(&options);
     options.pool_size = 7;
-    GamesmanAllocator* allocator = GamesmanAllocatorCreate(&options);
+    GamesmanAllocator *allocator = GamesmanAllocatorCreate(&options);
     ASSERT_NE(allocator, nullptr)
         << "Allocator creation must succeed for the test setup.";
 
     // At least 8 bytes are required to store 64 bits.
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateAllocatorMt(64, allocator);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateAllocatorMt(64, allocator);
     ASSERT_EQ(bitset, nullptr)
         << "Bitset creation must return nullptr when the provided allocator "
            "does not have enough memory.";
@@ -201,11 +203,11 @@ TEST(ConcurrentBitsetTest, CreateAllocatorMtOutOfMemory) {
 TEST(ConcurrentBitsetTest, CreateAllocatorMtNegative) {
     GamesmanAllocatorOptions options;
     GamesmanAllocatorOptionsSetDefaults(&options);
-    GamesmanAllocator* allocator = GamesmanAllocatorCreate(&options);
+    GamesmanAllocator *allocator = GamesmanAllocatorCreate(&options);
     ASSERT_NE(allocator, nullptr)
         << "Allocator creation must succeed for the test setup.";
 
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateAllocatorMt(-1, allocator);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateAllocatorMt(-1, allocator);
 
     EXPECT_EQ(bitset, nullptr)
         << "Bitset creation must return nullptr when a negative number of bits "
@@ -224,7 +226,7 @@ TEST(ConcurrentBitsetTest, CreateAllocatorMtNegative) {
 // preserving both the size and the exact state of all bits.
 TEST(ConcurrentBitsetTest, CreateCopyMtValid) {
     const int64_t num_bits = 100;
-    ConcurrentBitset* original = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *original = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(original, nullptr) << "Original bitset creation must succeed.";
 
     // Set some arbitrary bits to true to verify state copying
@@ -232,7 +234,7 @@ TEST(ConcurrentBitsetTest, CreateCopyMtValid) {
     ConcurrentBitsetSet(original, 5, std::memory_order_relaxed);
     ConcurrentBitsetSet(original, 63, std::memory_order_relaxed);
 
-    ConcurrentBitset* copy = ConcurrentBitsetCreateCopyMt(original);
+    ConcurrentBitset *copy = ConcurrentBitsetCreateCopyMt(original);
 
     ASSERT_NE(copy, nullptr)
         << "Bitset copy creation should succeed for a valid original bitset.";
@@ -261,11 +263,11 @@ TEST(ConcurrentBitsetTest, CreateCopyMtValid) {
 // Verifies that copying a valid bitset created with 0 bits results in a new,
 // valid 0-bit bitset.
 TEST(ConcurrentBitsetTest, CreateCopyMtEmpty) {
-    ConcurrentBitset* original = ConcurrentBitsetCreateMt(0);
+    ConcurrentBitset *original = ConcurrentBitsetCreateMt(0);
     ASSERT_NE(original, nullptr)
         << "Original empty bitset creation must succeed.";
 
-    ConcurrentBitset* copy = ConcurrentBitsetCreateCopyMt(original);
+    ConcurrentBitset *copy = ConcurrentBitsetCreateCopyMt(original);
 
     ASSERT_NE(copy, nullptr)
         << "Bitset copy creation should succeed for a 0-bit original bitset.";
@@ -279,7 +281,7 @@ TEST(ConcurrentBitsetTest, CreateCopyMtEmpty) {
 // Verifies that attempting to copy a null bitset pointer safely returns a null
 // pointer.
 TEST(ConcurrentBitsetTest, CreateCopyMtNullInput) {
-    ConcurrentBitset* copy = ConcurrentBitsetCreateCopyMt(nullptr);
+    ConcurrentBitset *copy = ConcurrentBitsetCreateCopyMt(nullptr);
 
     EXPECT_EQ(copy, nullptr)
         << "Copying a null pointer must safely return a null pointer.";
@@ -298,11 +300,11 @@ TEST(ConcurrentBitsetTest, CreateCopyMtSharesAllocator) {
     GamesmanAllocatorOptions options;
     GamesmanAllocatorOptionsSetDefaults(&options);
     options.pool_size = kPoolSize;
-    GamesmanAllocator* allocator = GamesmanAllocatorCreate(&options);
+    GamesmanAllocator *allocator = GamesmanAllocatorCreate(&options);
     ASSERT_NE(allocator, nullptr)
         << "Allocator creation must succeed for the test setup.";
 
-    ConcurrentBitset* original =
+    ConcurrentBitset *original =
         ConcurrentBitsetCreateAllocatorMt(kNumBits, allocator);
     ASSERT_NE(original, nullptr)
         << "Bitset creation should succeed for a valid original bitset.";
@@ -315,7 +317,7 @@ TEST(ConcurrentBitsetTest, CreateCopyMtSharesAllocator) {
            "bitset creation.";
 
     // The copied bitset should use the same allocator as the original
-    ConcurrentBitset* copy = ConcurrentBitsetCreateCopyMt(original);
+    ConcurrentBitset *copy = ConcurrentBitsetCreateCopyMt(original);
     EXPECT_NE(copy, nullptr)
         << "Bitset copy creation should succeed for the second bitset.";
 
@@ -344,11 +346,11 @@ TEST(ConcurrentBitsetTest, CreateCopyMtAllocatorOutOfMemory) {
     GamesmanAllocatorOptions options;
     GamesmanAllocatorOptionsSetDefaults(&options);
     options.pool_size = kPoolSize;
-    GamesmanAllocator* allocator = GamesmanAllocatorCreate(&options);
+    GamesmanAllocator *allocator = GamesmanAllocatorCreate(&options);
     ASSERT_NE(allocator, nullptr)
         << "Allocator creation must succeed for the test setup.";
 
-    ConcurrentBitset* original =
+    ConcurrentBitset *original =
         ConcurrentBitsetCreateAllocatorMt(kNumBits, allocator);
     ASSERT_NE(original, nullptr)
         << "Bitset creation should succeed for a valid original bitset.";
@@ -362,7 +364,7 @@ TEST(ConcurrentBitsetTest, CreateCopyMtAllocatorOutOfMemory) {
 
     // The copy operation should fail due to not enough memory left in the
     // allocator's pool
-    ConcurrentBitset* copy = ConcurrentBitsetCreateCopyMt(original);
+    ConcurrentBitset *copy = ConcurrentBitsetCreateCopyMt(original);
     EXPECT_EQ(copy, nullptr)
         << "Bitset copy creation should fail when there's not enough memory "
            "left in the allocator's pool.";
@@ -398,7 +400,7 @@ TEST(ConcurrentBitsetTest, DestroyNull) {
 // Verifies that the Set operation correctly returns the previous boolean state
 // of the bit.
 TEST(ConcurrentBitsetTest, SetReturnsPreviousState) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(64);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(64);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -418,7 +420,7 @@ TEST(ConcurrentBitsetTest, SetReturnsPreviousState) {
 // Verifies that the Reset operation correctly returns the previous boolean
 // state of the bit and effectively changes the bit's value to 0.
 TEST(ConcurrentBitsetTest, ResetReturnsPreviousState) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(64);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(64);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -446,7 +448,7 @@ TEST(ConcurrentBitsetTest, ResetReturnsPreviousState) {
 // Verifies that the Test operation accurately reflects the current state of
 // bits, correctly distinguishing between modified and untouched bits.
 TEST(ConcurrentBitsetTest, TestValidatesState) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(64);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(64);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -473,7 +475,7 @@ TEST(ConcurrentBitsetTest, TestValidatesState) {
 // Verifies that bit operations at common 32-bit and 64-bit word boundaries
 // do not inadvertently affect adjacent bits.
 TEST(ConcurrentBitsetTest, WordBoundaryOperations) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(256);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(256);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -515,7 +517,7 @@ TEST(ConcurrentBitsetTest, WordBoundaryOperations) {
 // correctly without causing out-of-bounds errors or undefined behavior.
 TEST(ConcurrentBitsetTest, MaxIndexOperations) {
     const int64_t num_bits = 100;
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -541,7 +543,7 @@ TEST(ConcurrentBitsetTest, MaxIndexOperations) {
 // Verifies that the API correctly accepts and handles standard C11/C++11 memory
 // orders during Set, Reset, and Test operations.
 TEST(ConcurrentBitsetTest, MemoryOrders) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(64);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(64);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -574,7 +576,7 @@ TEST(ConcurrentBitsetTest, MemoryOrders) {
 // Verifies that calling the bulk reset function on an empty bitset (0 bits)
 // behaves safely without memory violations or crashes.
 TEST(ConcurrentBitsetTest, ResetAllOnEmpty) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(0);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(0);
     ASSERT_NE(bitset, nullptr)
         << "Empty bitset creation must succeed for the test setup.";
 
@@ -592,7 +594,7 @@ TEST(ConcurrentBitsetTest, ResetAllOnEmpty) {
 // are already 0 leaves the bitset in the correct all-zero state.
 TEST(ConcurrentBitsetTest, ResetAllOnClean) {
     const int64_t num_bits = 128;
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -613,7 +615,7 @@ TEST(ConcurrentBitsetTest, ResetAllOnClean) {
 // bitset correctly resets every single bit to 0.
 TEST(ConcurrentBitsetTest, ResetAllOnDirty) {
     const int64_t num_bits = 256;
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -641,7 +643,7 @@ TEST(ConcurrentBitsetTest, ResetAllOnMixed) {
     // Using a number that doesn't align perfectly with 64-bit boundaries (300 %
     // 64 != 0) to ensure edge padding isn't corrupting the bulk reset logic.
     const int64_t num_bits = 300;
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -667,304 +669,13 @@ TEST(ConcurrentBitsetTest, ResetAllOnMixed) {
     ConcurrentBitsetDestroy(bitset);
 }
 
-// ===================== Concurrency & Thread-Safety Tests =====================
-
-// Verifies that multiple threads can concurrently set distinct, non-overlapping
-// bits in the bitset without causing data races or corrupting adjacent bits.
-TEST(ConcurrentBitsetTest, ConcurrentSetDistinctBits) {
-    const int64_t num_bits = 1000;
-    const int num_threads = 10;
-    const int64_t chunk_size = 100;
-    const int64_t set_size = 50;
-
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
-    ASSERT_NE(bitset, nullptr)
-        << "Bitset creation must succeed for the test setup.";
-
-    auto worker = [](ConcurrentBitset* b, int64_t start, int64_t count) {
-        for (int64_t i = 0; i < count; ++i) {
-            ConcurrentBitsetSet(b, start + i, std::memory_order_relaxed);
-        }
-    };
-
-    std::vector<std::thread> threads;
-    // We spawn threads to each process a specific chunk, leaving the rest of
-    // the chunk untouched to ensure concurrent modifications in the same
-    // underlying machine words do not overwrite neighboring bit states.
-    for (int i = 0; i < num_threads; ++i) {
-        threads.emplace_back(worker, bitset, i * chunk_size, set_size);
-    }
-
-    for (auto& t : threads) {
-        t.join();
-    }
-
-    // Verify the exact assigned bits are set and the unassigned bits remain
-    // untouched.
-    for (int i = 0; i < num_threads; ++i) {
-        for (int64_t j = 0; j < chunk_size; ++j) {
-            const int64_t bit_index = i * chunk_size + j;
-            const bool expected_state = (j < set_size);
-
-            if (expected_state) {
-                EXPECT_TRUE(ConcurrentBitsetTest(bitset, bit_index,
-                                                 std::memory_order_relaxed))
-                    << "Assigned bit " << bit_index
-                    << " should evaluate to true after concurrent sets.";
-            } else {
-                EXPECT_FALSE(ConcurrentBitsetTest(bitset, bit_index,
-                                                  std::memory_order_relaxed))
-                    << "Unassigned bit " << bit_index
-                    << " should remain false and not be corrupted by adjacent "
-                       "concurrent operations.";
-            }
-        }
-    }
-
-    ConcurrentBitsetDestroy(bitset);
-}
-
-// Verifies that multiple threads can concurrently reset distinct,
-// non-overlapping bits in a completely populated bitset without data races or
-// interfering with adjacent bits.
-TEST(ConcurrentBitsetTest, ConcurrentResetDistinctBits) {
-    const int64_t num_bits = 1000;
-    const int num_threads = 10;
-    const int64_t chunk_size = 100;
-    const int64_t reset_size = 50;
-
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
-    ASSERT_NE(bitset, nullptr)
-        << "Bitset creation must succeed for the test setup.";
-
-    // Pre-fill the bitset entirely with 1s so we can test transitioning to 0s
-    // concurrently.
-    for (int64_t i = 0; i < num_bits; ++i) {
-        ConcurrentBitsetSet(bitset, i, std::memory_order_relaxed);
-    }
-
-    auto worker = [](ConcurrentBitset* b, int64_t start, int64_t count) {
-        for (int64_t i = 0; i < count; ++i) {
-            ConcurrentBitsetReset(b, start + i, std::memory_order_relaxed);
-        }
-    };
-
-    std::vector<std::thread> threads;
-    for (int i = 0; i < num_threads; ++i) {
-        threads.emplace_back(worker, bitset, i * chunk_size, reset_size);
-    }
-
-    for (auto& t : threads) {
-        t.join();
-    }
-
-    // Verify the targeted bits were reset and the non-targeted bits remain set.
-    for (int i = 0; i < num_threads; ++i) {
-        for (int64_t j = 0; j < chunk_size; ++j) {
-            const int64_t bit_index = i * chunk_size + j;
-            const bool is_reset_target = (j < reset_size);
-
-            if (is_reset_target) {
-                EXPECT_FALSE(ConcurrentBitsetTest(bitset, bit_index,
-                                                  std::memory_order_relaxed))
-                    << "Targeted bit " << bit_index
-                    << " should evaluate to false after concurrent resets.";
-            } else {
-                EXPECT_TRUE(ConcurrentBitsetTest(bitset, bit_index,
-                                                 std::memory_order_relaxed))
-                    << "Untargeted bit " << bit_index
-                    << " should remain true and not be corrupted by adjacent "
-                       "concurrent resets.";
-            }
-        }
-    }
-
-    ConcurrentBitsetDestroy(bitset);
-}
-
-// Verifies that multiple threads continuously setting the exact same
-// overlapping subset of bits do not cause crashes, data corruption, or leave
-// the bits in an invalid state.
-TEST(ConcurrentBitsetTest, ConcurrentSetOverlappingBits) {
-    const int64_t num_bits = 256;
-    const int num_threads = 8;
-    const int num_iterations = 10000;
-
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
-    ASSERT_NE(bitset, nullptr)
-        << "Bitset creation must succeed for the test setup.";
-
-    // All threads will intentionally race to set this exact same subset of
-    // bits.
-    auto worker = [](ConcurrentBitset* b, int iterations) {
-        for (int i = 0; i < iterations; ++i) {
-            ConcurrentBitsetSet(b, 10, std::memory_order_relaxed);
-            ConcurrentBitsetSet(b, 63, std::memory_order_relaxed);
-            ConcurrentBitsetSet(b, 64, std::memory_order_relaxed);
-            ConcurrentBitsetSet(b, 150, std::memory_order_relaxed);
-        }
-    };
-
-    std::vector<std::thread> threads;
-    for (int i = 0; i < num_threads; ++i) {
-        threads.emplace_back(worker, bitset, num_iterations);
-    }
-
-    for (auto& t : threads) {
-        t.join();
-    }
-
-    // Regardless of the race conditions, the idempotent nature of Set means all
-    // targeted bits must end up as 1.
-    EXPECT_TRUE(ConcurrentBitsetTest(bitset, 10, std::memory_order_relaxed))
-        << "Overlapped target bit 10 should definitively evaluate to true.";
-    EXPECT_TRUE(ConcurrentBitsetTest(bitset, 63, std::memory_order_relaxed))
-        << "Overlapped target bit 63 should definitively evaluate to true.";
-    EXPECT_TRUE(ConcurrentBitsetTest(bitset, 64, std::memory_order_relaxed))
-        << "Overlapped target bit 64 should definitively evaluate to true.";
-    EXPECT_TRUE(ConcurrentBitsetTest(bitset, 150, std::memory_order_relaxed))
-        << "Overlapped target bit 150 should definitively evaluate to true.";
-
-    // Spot-check an adjacent, un-targeted bit to ensure the overlapping
-    // contention didn't overflow.
-    EXPECT_FALSE(ConcurrentBitsetTest(bitset, 65, std::memory_order_relaxed))
-        << "Untargeted bit 65 should remain false despite heavy contention on "
-           "bit 64.";
-
-    ConcurrentBitsetDestroy(bitset);
-}
-
-// Verifies that concurrent read (Test) and write (Set/Reset) operations on the
-// same bit handle race conditions safely without segmentation faults, torn
-// reads, or undefined behavior.
-TEST(ConcurrentBitsetTest, ConcurrentSetAndTest) {
-    const int64_t num_bits = 128;
-    const int64_t target_bit = 42;
-    const int num_iterations = 50000;
-
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
-    ASSERT_NE(bitset, nullptr)
-        << "Bitset creation must succeed for the test setup.";
-
-    // We use an atomic start flag to force the threads to spin up and begin
-    // their tight loops at roughly the exact same moment to maximize thread
-    // contention.
-    std::atomic<bool> start_flag{false};
-
-    std::thread toggler([&]() {
-        while (!start_flag.load(std::memory_order_acquire)) {
-            std::this_thread::yield();
-        }
-        for (int i = 0; i < num_iterations; ++i) {
-            ConcurrentBitsetSet(bitset, target_bit, std::memory_order_relaxed);
-            ConcurrentBitsetReset(bitset, target_bit,
-                                  std::memory_order_relaxed);
-        }
-    });
-
-    std::thread tester([&]() {
-        while (!start_flag.load(std::memory_order_acquire)) {
-            std::this_thread::yield();
-        }
-        for (int i = 0; i < num_iterations; ++i) {
-            // We aren't asserting the result because it is inherently
-            // non-deterministic. The goal here is memory safety—ensuring the
-            // read instruction doesn't crash or trigger UB when colliding with
-            // concurrent writes.
-            volatile bool state = ConcurrentBitsetTest(
-                bitset, target_bit, std::memory_order_relaxed);
-            (void)state;
-        }
-    });
-
-    start_flag.store(true, std::memory_order_release);
-
-    toggler.join();
-    tester.join();
-
-    // If we reach this point, no segmentation faults or fatal assertions were
-    // triggered by the race.
-    SUCCEED() << "Concurrent toggling and testing completed without memory "
-                 "safety violations or crashes.";
-
-    ConcurrentBitsetDestroy(bitset);
-}
-
-// Verifies that operating on the bitset concurrently from multiple threads
-// using a mixture of different C11 memory orders (e.g., relaxed,
-// acquire-release, and sequentially consistent) completes safely without
-// deadlocks or memory corruption.
-TEST(ConcurrentBitsetTest, ConcurrentSetDifferentMemoryOrders) {
-    const int64_t num_bits = 128;
-    const int num_iterations = 20000;
-
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(num_bits);
-    ASSERT_NE(bitset, nullptr)
-        << "Bitset creation must succeed for the test setup.";
-
-    // Worker utilizing relaxed memory ordering for its operations.
-    auto relaxed_worker = [](ConcurrentBitset* b, int iterations) {
-        for (int i = 0; i < iterations; ++i) {
-            ConcurrentBitsetSet(b, 10, std::memory_order_relaxed);
-            ConcurrentBitsetReset(b, 20, std::memory_order_relaxed);
-        }
-    };
-
-    // Worker utilizing sequentially consistent ordering to force a stricter
-    // synchronization barrier.
-    auto seq_cst_worker = [](ConcurrentBitset* b, int iterations) {
-        for (int i = 0; i < iterations; ++i) {
-            ConcurrentBitsetSet(b, 20, std::memory_order_seq_cst);
-            ConcurrentBitsetReset(b, 10, std::memory_order_seq_cst);
-        }
-    };
-
-    // Worker utilizing acquire and release semantics.
-    auto acq_rel_worker = [](ConcurrentBitset* b, int iterations) {
-        for (int i = 0; i < iterations; ++i) {
-            ConcurrentBitsetSet(b, 30, std::memory_order_release);
-            // We perform a test to trigger an acquire barrier while other
-            // threads are writing.
-            volatile bool state =
-                ConcurrentBitsetTest(b, 30, std::memory_order_acquire);
-            (void)state;
-            ConcurrentBitsetReset(b, 30, std::memory_order_release);
-        }
-    };
-
-    std::vector<std::thread> threads;
-
-    // We spawn multiple instances of these workers to ensure overlapping
-    // operations and heavily contend the underlying atomic variables with
-    // varying barrier requirements.
-    threads.emplace_back(relaxed_worker, bitset, num_iterations);
-    threads.emplace_back(seq_cst_worker, bitset, num_iterations);
-    threads.emplace_back(acq_rel_worker, bitset, num_iterations);
-    threads.emplace_back(relaxed_worker, bitset, num_iterations);
-    threads.emplace_back(seq_cst_worker, bitset, num_iterations);
-
-    for (auto& t : threads) {
-        t.join();
-    }
-
-    // Due to the deliberate race conditions between setting and resetting bits
-    // 10 and 20, their final states are entirely non-deterministic. The pass
-    // condition here is that the mixing of strict and relaxed memory barriers
-    // didn't cause deadlocks, hardware exceptions, or undefined behavior
-    // leading to a crash.
-    SUCCEED() << "Concurrent bitset operations with mixed memory orders "
-                 "completed without locking up or crashing.";
-
-    ConcurrentBitsetDestroy(bitset);
-}
-
 // ===================== ConcurrentBitsetGetSerializedSize =====================
 
 // Verifies that a bitset with a positive number of bits requires a strictly
 // positive amount of memory for serialization, and aligns with an expected
 // block size multiple.
 TEST(ConcurrentBitsetTest, GetSerializedSizePositive) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(100);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(100);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -986,7 +697,7 @@ TEST(ConcurrentBitsetTest, GetSerializedSizePositive) {
 // returns a valid baseline size (which could be 0, or the size of a minimal
 // header).
 TEST(ConcurrentBitsetTest, GetSerializedSizeZeroBits) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(0);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(0);
     ASSERT_NE(bitset, nullptr)
         << "Empty bitset creation must succeed for the test setup.";
 
@@ -1003,8 +714,8 @@ TEST(ConcurrentBitsetTest, GetSerializedSizeZeroBits) {
 // Verifies that the calculated serialized size is deterministic and consistent
 // across different instances of the exact same bit capacity.
 TEST(ConcurrentBitsetTest, GetSerializedSizeConsistency) {
-    ConcurrentBitset* bitset1 = ConcurrentBitsetCreateMt(128);
-    ConcurrentBitset* bitset2 = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset1 = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset2 = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset1, nullptr)
         << "Bitset 1 creation must succeed for the test setup.";
     ASSERT_NE(bitset2, nullptr)
@@ -1023,9 +734,9 @@ TEST(ConcurrentBitsetTest, GetSerializedSizeConsistency) {
 // Verifies that the required serialized size scales monotonically as the number
 // of bits increases, accommodating internal padding and block size rounding.
 TEST(ConcurrentBitsetTest, GetSerializedSizeScalesCorrectly) {
-    ConcurrentBitset* bitset_small = ConcurrentBitsetCreateMt(64);
-    ConcurrentBitset* bitset_medium = ConcurrentBitsetCreateMt(128);
-    ConcurrentBitset* bitset_large = ConcurrentBitsetCreateMt(1024);
+    ConcurrentBitset *bitset_small = ConcurrentBitsetCreateMt(64);
+    ConcurrentBitset *bitset_medium = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset_large = ConcurrentBitsetCreateMt(1024);
 
     ASSERT_NE(bitset_small, nullptr) << "Small bitset creation must succeed.";
     ASSERT_NE(bitset_medium, nullptr) << "Medium bitset creation must succeed.";
@@ -1055,7 +766,7 @@ TEST(ConcurrentBitsetTest, GetSerializedSizeScalesCorrectly) {
 // size causes the serialization function to safely reject the operation and
 // return 0.
 TEST(ConcurrentBitsetTest, SerializeStreamingInvalidOffset) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1078,7 +789,7 @@ TEST(ConcurrentBitsetTest, SerializeStreamingInvalidOffset) {
 // Verifies that passing a buffer size that is not a multiple of the internal
 // block size causes the serialization function to silently fail and return 0.
 TEST(ConcurrentBitsetTest, SerializeStreamingInvalidBufsize) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1101,7 +812,7 @@ TEST(ConcurrentBitsetTest, SerializeStreamingInvalidBufsize) {
 // Verifies that requesting to serialize exactly 0 bytes is rejected safely, as
 // the documentation dictates the buffer size must be strictly positive.
 TEST(ConcurrentBitsetTest, SerializeStreamingZeroBufsize) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1119,7 +830,7 @@ TEST(ConcurrentBitsetTest, SerializeStreamingZeroBufsize) {
 // Verifies that passing a null pointer for the output buffer safely aborts
 // the serialization process and returns 0.
 TEST(ConcurrentBitsetTest, SerializeStreamingNullBuffer) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1137,7 +848,7 @@ TEST(ConcurrentBitsetTest, SerializeStreamingNullBuffer) {
 // Verifies that requesting serialization from an offset that exceeds the total
 // serialized size of the object safely returns 0 without reading out of bounds.
 TEST(ConcurrentBitsetTest, SerializeStreamingOffsetOutOfBounds) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1162,7 +873,7 @@ TEST(ConcurrentBitsetTest, SerializeStreamingOffsetOutOfBounds) {
 // data causes the function to safely truncate the operation, returning only the
 // actual number of valid bytes serialized.
 TEST(ConcurrentBitsetTest, SerializeStreamingTruncatedBufsize) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1193,7 +904,7 @@ TEST(ConcurrentBitsetTest, SerializeStreamingTruncatedBufsize) {
 // size causes the deserialization function to safely reject the operation and
 // return 0.
 TEST(ConcurrentBitsetTest, DeserializeStreamingInvalidOffset) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1214,7 +925,7 @@ TEST(ConcurrentBitsetTest, DeserializeStreamingInvalidOffset) {
 // Verifies that passing a buffer size that is not a multiple of the internal
 // block size causes the deserialization function to silently fail and return 0.
 TEST(ConcurrentBitsetTest, DeserializeStreamingInvalidBufsize) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1238,7 +949,7 @@ TEST(ConcurrentBitsetTest, DeserializeStreamingInvalidBufsize) {
 // strictly adhering to the documentation stating the buffer size must be
 // positive.
 TEST(ConcurrentBitsetTest, DeserializeStreamingZeroBufsize) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1256,7 +967,7 @@ TEST(ConcurrentBitsetTest, DeserializeStreamingZeroBufsize) {
 // Verifies that passing a null pointer for the input buffer safely aborts
 // the deserialization process and returns 0.
 TEST(ConcurrentBitsetTest, DeserializeStreamingNullBuffer) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1275,7 +986,7 @@ TEST(ConcurrentBitsetTest, DeserializeStreamingNullBuffer) {
 // total allocated memory of the destination bitset safely returns 0 without
 // writing out of bounds.
 TEST(ConcurrentBitsetTest, DeserializeStreamingOffsetOutOfBounds) {
-    ConcurrentBitset* bitset = ConcurrentBitsetCreateMt(128);
+    ConcurrentBitset *bitset = ConcurrentBitsetCreateMt(128);
     ASSERT_NE(bitset, nullptr)
         << "Bitset creation must succeed for the test setup.";
 
@@ -1303,7 +1014,7 @@ TEST(ConcurrentBitsetTest, DeserializeStreamingOffsetOutOfBounds) {
 // data loss or corruption.
 TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripFull) {
     const int64_t num_bits = 256;
-    ConcurrentBitset* source = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *source = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(source, nullptr)
         << "Source bitset creation must succeed for the test setup.";
 
@@ -1327,7 +1038,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripFull) {
     EXPECT_EQ(bytes_written, serialized_size)
         << "Serialization should write exactly the full serialized size.";
 
-    ConcurrentBitset* dest = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *dest = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(dest, nullptr) << "Destination bitset creation must succeed.";
 
     const size_t bytes_read = ConcurrentBitsetDeserializeStreaming(
@@ -1352,10 +1063,10 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripFull) {
 // Verifies that attempting a roundtrip serialization and deserialization on a
 // 0-bit bitset behaves safely and correctly maintains the empty state.
 TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripEmpty) {
-    ConcurrentBitset* source = ConcurrentBitsetCreateMt(0);
+    ConcurrentBitset *source = ConcurrentBitsetCreateMt(0);
     ASSERT_NE(source, nullptr) << "Source empty bitset creation must succeed.";
 
-    ConcurrentBitset* dest = ConcurrentBitsetCreateMt(0);
+    ConcurrentBitset *dest = ConcurrentBitsetCreateMt(0);
     ASSERT_NE(dest, nullptr)
         << "Destination empty bitset creation must succeed.";
 
@@ -1393,7 +1104,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripEmpty) {
 // process.
 TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripAllOnes) {
     const int64_t num_bits = 128;
-    ConcurrentBitset* source = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *source = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(source, nullptr)
         << "Source bitset creation must succeed for the test setup.";
 
@@ -1412,7 +1123,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripAllOnes) {
     EXPECT_EQ(bytes_written, serialized_size)
         << "Serialization must write all bytes for a saturated bitset.";
 
-    ConcurrentBitset* dest = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *dest = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(dest, nullptr) << "Destination bitset creation must succeed.";
 
     const size_t bytes_read = ConcurrentBitsetDeserializeStreaming(
@@ -1437,7 +1148,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripAllOnes) {
 // memory at once.
 TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripChunked) {
     const int64_t num_bits = 256;
-    ConcurrentBitset* source = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *source = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(source, nullptr)
         << "Source bitset creation must succeed for the test setup.";
 
@@ -1449,7 +1160,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripChunked) {
     const size_t total_size = ConcurrentBitsetGetSerializedSize(source);
     ASSERT_GT(total_size, 0) << "Serialized size must be positive.";
 
-    ConcurrentBitset* dest = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *dest = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(dest, nullptr) << "Destination bitset creation must succeed.";
 
     // The documentation notes the internal block size is typically
@@ -1503,7 +1214,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripChunked) {
 TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripUnalignedBitCounts) {
     // 67 bits spans across one full 64-bit word and slightly into a second one.
     const int64_t num_bits = 67;
-    ConcurrentBitset* source = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *source = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(source, nullptr)
         << "Source bitset creation must succeed for the test setup.";
 
@@ -1523,7 +1234,7 @@ TEST(ConcurrentBitsetTest, SerializeDeserializeRoundtripUnalignedBitCounts) {
     EXPECT_EQ(bytes_written, serialized_size)
         << "Serialization must complete fully for unaligned bit capacities.";
 
-    ConcurrentBitset* dest = ConcurrentBitsetCreateMt(num_bits);
+    ConcurrentBitset *dest = ConcurrentBitsetCreateMt(num_bits);
     ASSERT_NE(dest, nullptr) << "Destination bitset creation must succeed.";
 
     const size_t bytes_read = ConcurrentBitsetDeserializeStreaming(

@@ -121,9 +121,12 @@ int AnalysisWrite(const Analysis *analysis, int fd) {
 }
 
 int AnalysisRead(Analysis *analysis, int fd) {
-    gzFile file = GuardedGzdopen(fd, "rb");
+    // gzclose() frees the stream, but also closes its file descriptor. Give the
+    // stream a duplicate so that the original stays open for the caller.
+    int gzfd = dup(fd);
+    gzFile file = GuardedGzdopen(gzfd, "rb");
     int error = GuardedGzread(file, analysis, sizeof(*analysis), false);
-    // No need to close the file as it will be closed as fd by the caller.
+    GuardedGzclose(file);
     return error;
 }
 
@@ -146,7 +149,7 @@ void AnalysisDiscoverMoves(Analysis *analysis, TierPosition tier_position,
 void AnalysisDiscoverMovesGroup(Analysis *analysis, TierPosition canonical,
                                 int group_size, int num_moves,
                                 int num_canonical_moves) {
-    analysis->move_count += num_moves * group_size;
+    analysis->move_count += (int64_t)num_moves * group_size;
     analysis->canonical_move_count += num_canonical_moves;
     if (num_moves > analysis->max_num_moves) {
         analysis->max_num_moves = num_moves;

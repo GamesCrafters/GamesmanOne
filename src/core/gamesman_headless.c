@@ -4,8 +4,6 @@
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
  * @brief Implementation of GAMESMAN headless mode.
- * @version 1.3.0
- * @date 2025-05-11
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -28,8 +26,10 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "core/headless/hanalyze.h"
@@ -46,22 +46,53 @@
 #include "libs/mpi/xmpi.h"
 #endif  // USE_MPI
 
-/**
- * @brief Convert the input memory limit string \p str, which is in GiB, into
- * an integer memory limit, which is in bytes.
- */
-static size_t ParseMemLimit(const char *str) {
-    if (str == NULL || *str == '\0') return 0;
-    int gigabytes = atoi(str);
-    if (gigabytes < 0) {
-        fprintf(stderr,
-                "ParseMemLimit: invalid memory limit %d GiB, falling back to "
-                "default\n",
-                gigabytes);
-        return 0;
+// Converts the memory limit `str`, a whole number of GiB, to bytes and stores
+// it in `memlimit`. Stores 0, which selects the default limit, if `str` is zero
+// or `NULL`, which means that the option is omitted. Returns `kSuccess`, or
+// `kHeadlessError` after printing the reason if `str` is invalid.
+static int ParseMemLimit(const char *str, size_t *memlimit) {
+    *memlimit = 0;
+    if (!str) {
+        return kSuccess;
     }
 
-    return (size_t)gigabytes << 30;
+    if (*str == '\0') {
+        fprintf(stderr, "ParseMemLimit: memory limit cannot be omitted\n");
+        return kHeadlessError;
+    }
+
+    // Check every character, because `strtoull` accepts leading spaces and
+    // signs, and ignores any text after the number.
+    const bool negative = (str[0] == '-');
+    const char *digits = negative ? str + 1 : str;
+    if (*digits == '\0' || digits[strspn(digits, "0123456789")] != '\0') {
+        fprintf(stderr,
+                "ParseMemLimit: invalid input \"%s\", memory limit must be a "
+                "whole number of GiB\n",
+                str);
+        return kHeadlessError;
+    }
+
+    if (negative) {
+        fprintf(stderr, "ParseMemLimit: memory limit cannot be negative: %s\n",
+                str);
+        return kHeadlessError;
+    }
+
+    // If the number does not fit in `unsigned long long`, `strtoull` returns
+    // the largest value that does, which is also out of range.
+    const unsigned long long gib = strtoull(digits, NULL, 10);
+    const unsigned long long max_gib = SIZE_MAX >> 30;
+    if (gib > max_gib) {
+        fprintf(stderr,
+                "ParseMemLimit: memory limit out of range: %s (must be from 0 "
+                "to %llu GiB)\n",
+                str, max_gib);
+        return kHeadlessError;
+    }
+
+    *memlimit = (size_t)gib << 30;
+    return kSuccess;
 }
 
 int GamesmanHeadlessMain(int argc, char **argv) {
@@ -84,15 +115,23 @@ int GamesmanHeadlessMain(int argc, char **argv) {
     HeadlessArguments arguments = HeadlessParseArguments(argc, argv);
     char *game = arguments.game;
     char *data_path = arguments.data_path;
-    size_t memlimit = ParseMemLimit(arguments.memlimit);
     bool force = arguments.force;
     char *position = arguments.position;
     int verbose = HeadlessGetVerbosity(arguments.verbose, arguments.quiet);
     int variant_id = arguments.variant_id ? atoi(arguments.variant_id) : -1;
     long seed = arguments.seed ? atol(arguments.seed) : (long)time(NULL);
 
-    int error = HeadlessRedirectOutput(arguments.output);
-    if (error != 0) return error;
+    // Check the limit before the redirection, which empties the output file.
+    size_t memlimit;
+    int error = ParseMemLimit(arguments.memlimit, &memlimit);
+    if (error != 0) {
+        return error;
+    }
+
+    error = HeadlessRedirectOutput(arguments.output);
+    if (error != 0) {
+        return error;
+    }
 
     switch (arguments.action) {
         case kHeadlessSolve:
@@ -115,9 +154,11 @@ int GamesmanHeadlessMain(int argc, char **argv) {
         case kHeadlessGetRandom:
             error = HeadlessGetRandom(game, variant_id);
             break;
+        // LCOV_EXCL_START: unreachable, the parser exits on unknown commands
         default:
             fprintf(stderr, "GamesmanHeadlessMain: unknown action\n");
             error = kNotReachedError;
+            // LCOV_EXCL_STOP
     }
 #ifdef USE_MPI
     SafeMpiFinalize();

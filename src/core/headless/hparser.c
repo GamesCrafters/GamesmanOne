@@ -3,9 +3,7 @@
  * @author Robert Shi (robertyishi@berkeley.edu)
  * @author GamesCrafters Research Group, UC Berkeley
  *         Supervised by Dan Garcia <ddgarcia@cs.berkeley.edu>
- * @brief Implementation of the command line parsing module for headless mode.
- * @version 1.3.0
- * @date 2025-05-11
+ * @brief Parses command-line options and arguments for headless mode.
  *
  * @copyright This file is part of GAMESMAN, The Finite, Two-person
  * Perfect-Information Game Generator released under the GPL:
@@ -71,7 +69,7 @@ static const struct option kLongOptions[] = {
         .name = "help",
         .has_arg = no_argument,
         .flag = NULL,
-        .val = '?',
+        .val = 'h',
     },
     {
         .name = "output",
@@ -89,7 +87,7 @@ static const struct option kLongOptions[] = {
         .name = "usage",
         .has_arg = no_argument,
         .flag = NULL,
-        .val = '?',
+        .val = 'h',
     },
     {
         .name = "verbose",
@@ -107,7 +105,7 @@ static const struct option kLongOptions[] = {
 };
 
 static const HeadlessArguments kDefaultHeadlessArguments = {
-    // All other fields initializes to 0.
+    // All other fields are zero-initialized.
     .action = kInvalidHeadlessAction,
 };
 
@@ -123,13 +121,13 @@ static void ParserError(const char *format, ...);
 static const char kDoc[] =
     "\nList of options:\n\n"
     "\t--data-path=PATH\tSpecify data path (default=\"data\")\n"
-    "\t-M, --memory=LIMIT\tSpecify heap memory limit in GiB (default=90%)"
+    "\t-M, --memory=LIMIT\tSpecify heap memory limit in GiB (0 or omitted=90%)\n"
     "\t-o, --output=PATH\tSpecify output file (default=stdout)\n"
     "\t--seed=SEED\tSpecify seed for PRNGs\n"
     "\t-f, --force\t\tForce re-solve/re-analyze\n"
     "\t-q, --quiet\t\tProduce no output\n"
     "\t-v, --verbose\t\tProduce verbose output\n"
-    "\t-?, --help\t\tGive this help list\n"
+    "\t-h, --help\t\tGive this help list\n"
     "\t--usage\t\t\tGive a short usage message\n"
     "\t-V, --version\t\tPrint program version\n"
     "\nGamesmanOne commands:\n"
@@ -151,17 +149,17 @@ HeadlessArguments HeadlessParseArguments(int argc, char **argv) {
     arguments = kDefaultHeadlessArguments;
     int key;
     for (;;) {
-        /* getopt_long stores the option index here. */
         int option_index = 0;
         // NOLINTBEGIN(concurrency-mt-unsafe)
-        key = getopt_long(argc, argv, "M:f?o:qvV", kLongOptions, &option_index);
+        key = getopt_long(argc, argv, "M:fho:qvV", kLongOptions, &option_index);
         // NOLINTEND(concurrency-mt-unsafe)
-        /* Detect the end of the options. */
-        if (key == -1) break;
+        if (key == -1) {
+            break;
+        }
         ParseOption(key, option_index);
     }
 
-    // Process remaining non-option
+    // Parse the command and its positional arguments.
     int arg_num = 0;
     while (optind < argc) {
         ParseArgument(argv[optind++], arg_num++);
@@ -183,13 +181,17 @@ static void ParseOption(int key, int option_index) {
             const char *option_name = kLongOptions[option_index].name;
             if (strcmp(option_name, "data-path") == 0) {
                 arguments.data_path = optarg;
+                // LCOV_EXCL_BR_START: last possible case unless there's a bug
             } else if (strcmp(option_name, "seed") == 0) {
+                // LCOV_EXCL_BR_STOP
                 arguments.seed = optarg;
             } else {
+                // LCOV_EXCL_START
                 printf("unexpected unknown option %s\n", option_name);
             }
             break;
         }
+            // LCOV_EXCL_STOP
 
         case 'M':
             arguments.memlimit = optarg;
@@ -219,7 +221,7 @@ static void ParseOption(int key, int option_index) {
             PrintVersion(stdout);
             exit(0);  // NOLINT(concurrency-mt-unsafe)
 
-        default:
+        default:  // Invalid option or missing option value.
             PrintUsage();
             exit(kHeadlessError);  // NOLINT(concurrency-mt-unsafe)
     }
@@ -248,7 +250,6 @@ static void ParseArgument(char *arg, int arg_num) {
 static void ParseCommand(char *arg) {
     arguments.command = arg;
 
-    // Determine the action based on the command
     for (int i = 0; i < kNumHeadlessActions; ++i) {
         if (strcmp(arg, HeadlessCommands[i]) == 0) {
             arguments.action = i;
@@ -261,6 +262,8 @@ static void ParseCommand(char *arg) {
 static void ValidateArguments(int arg_num) {
     ReadOnlyString command = arguments.command;
     int min_args = -1, max_args = -1;
+
+    if (arg_num == 0) ParserError("missing command");
 
     switch (arguments.action) {
         case kHeadlessSolve:
@@ -297,12 +300,10 @@ static void PrintUsage(void) {
 
 static void ParserError(const char *format, ...) {
     va_list args;
-    va_start(args, format);  // Initialize the argument list
-
-    // Print the formatted error message to stderr
+    va_start(args, format);
     vfprintf(stderr, format, args);
     fprintf(stderr, "\n");
 
-    va_end(args);          // Clean up the argument list
+    va_end(args);
     exit(kHeadlessError);  // NOLINT(concurrency-mt-unsafe)
 }

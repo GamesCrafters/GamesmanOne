@@ -27,15 +27,30 @@
 #ifndef GAMESMANONE_CORE_TYPES_BASE_H_
 #define GAMESMANONE_CORE_TYPES_BASE_H_
 
+#ifdef __cplusplus
+#define ARRAY_PARAM_STATIC
+#else
+#define ARRAY_PARAM_STATIC static
+#endif
+
 #include <inttypes.h>
 #include <stdint.h>
 
-/** @brief Tier as a 64-bit integer. */
+/**
+ * @brief Tier identifier as a 64-bit integer.
+ * @note Valid game tier identifiers are nonnegative. Negative values are
+ * invalid identifiers and may be used for documented error or sentinel results.
+ */
 typedef int64_t Tier;
 
 #define PRITier PRId64  // Print format macro for the Tier type.
 
-/** @brief Game position as a 64-bit integer hash. */
+/**
+ * @brief Game position as a 64-bit integer hash.
+ * @note Valid position hashes are nonnegative and must belong to the relevant
+ * game's or tier's position range. Negative values are invalid positions and
+ * may be used for documented error or sentinel results.
+ */
 typedef int64_t Position;
 
 #define PRIPos PRId64  // Print format macro for the Position type.
@@ -66,11 +81,11 @@ typedef struct TierPosition {
 typedef enum Value {
     kErrorValue = -1, /**< This illegal value indicates an error. */
     kUndecided = 0,   /**< Value has not been decided. */
-    kLose,            /**< Current player is losing in perfect play. */
-    kDraw,            /**< Players are in a draw assuming perfect play. */
-    kTie,             /**< The game will end in a tie assuming perfect play. */
-    kWin,             /**< Current player is winning in perfect play. */
-    kNumValues,       /**< Number of possible legal values. */
+    kLose = 1,        /**< Current player is losing in perfect play. */
+    kDraw = 2,        /**< Players are in a draw assuming perfect play. */
+    kTie = 3,         /**< The game will end in a tie assuming perfect play. */
+    kWin = 4,         /**< Current player is winning in perfect play. */
+    kNumValues = 5,   /**< Number of possible legal values. */
 } Value;
 
 /**
