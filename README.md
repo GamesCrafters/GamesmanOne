@@ -287,9 +287,9 @@ GamesmanOne contains a comprehensive Python E2E test suite built with `pytest`, 
   GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_interactive.py -v
   ```
 
-- **Game Implementation Presubmit Tests**:
+- **Game Implementation Presubmit Tests** (add `--games=mills,quixo` to test only some games):
   ```bash
-  ./build/ci-asan/src/gamesman test mttt 0 --seed=42
+  GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_game_impl.py -v
   ```
 
 ---

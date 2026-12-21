@@ -24,10 +24,12 @@ import subprocess
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
-from games import HEADLESS_MANUAL_GAMES
+from games import HEADLESS_MANUAL_GAMES, expand_variants
 
 
-@pytest.mark.parametrize("game,variant_id,autogui", HEADLESS_MANUAL_GAMES)
+@pytest.mark.parametrize(
+    "game,variant_id,autogui", expand_variants(HEADLESS_MANUAL_GAMES)
+)
 def test_gamesman_manual_e2e(
     game: str,
     variant_id: int,
