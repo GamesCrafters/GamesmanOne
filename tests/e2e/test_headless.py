@@ -40,7 +40,7 @@ from pathlib import Path
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
-from games import HEADLESS_GAMES
+from games import HEADLESS_GAMES, expand_variants
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def sandbox_dir(tmp_path: Path) -> Path:
     return tmp_path / "data"
 
 
-@pytest.mark.parametrize("game,variant_id,autogui", HEADLESS_GAMES)
+@pytest.mark.parametrize("game,variant_id,autogui", expand_variants(HEADLESS_GAMES))
 def test_gamesman_e2e(
     game: str,
     variant_id: int,

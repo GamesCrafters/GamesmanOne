@@ -302,11 +302,11 @@ These tests drive the `gamesman` binary through a full lifecycle for a set of sm
 - **Phase 2 — Analysis verification**: Runs `gamesman analyze <game> <variant>` and compares the printed statistics table against a snapshot (with non-deterministic fields like position indices masked by regex).
 - **Phase 3 — Graph traversal (AutoGUI games only)**: Runs a pseudorandom walk through the game graph using `gamesman getstart` and repeated `gamesman query` calls with a fixed seed (`42`), then validates the entire JSON walk history against a snapshot.
 
-The game list for these tests is defined in [`tests/e2e/games.py`](../tests/e2e/games.py) (`HEADLESS_GAMES`). Games are selected to be small enough to solve within CI time limits.
+The game list for these tests is defined in [`tests/e2e/games.py`](../tests/e2e/games.py) (`HEADLESS_GAMES`). Games are selected to be small enough to solve within CI time limits. Each line is one game: `(game, variant_ids, has_autogui)`, where `variant_ids` uses the format described under the game implementation tests below and `has_autogui` applies to all of the game's variants.
 
 The binary path is resolved automatically by the shared `gamesman_config` fixture in [`conftest.py`](../tests/e2e/conftest.py) based on the `GAMESMAN_PRESET` environment variable (defaults to `release`).
 
-#### 2. Game Implementation Tests (E2E Game Tests)
+#### 2. Game Implementation Tests (`test_game_impl.py`)
 
 The `gamesman` binary includes a built-in `test` subcommand that the solver uses to **randomly verify the correctness of a game's own implementation** (position generation, move legality, hash/unhash consistency, etc.):
 
@@ -316,7 +316,9 @@ The `gamesman` binary includes a built-in `test` subcommand that the solver uses
 
 A non-zero exit code indicates a detected inconsistency. These tests do not require a pre-solved database and exercise game logic directly, making them the primary correctness check for game implementations.
 
-The full list of tested game/variant combinations is maintained in [`tests/e2e/games.py`](../tests/e2e/games.py) as `GAME_TESTS_PRESUBMIT` (run on every PR) and `GAME_TESTS_POSTSUBMIT` (extended set, run after merging). The CI matrix in the workflow YAML files is kept in sync with this Python file — see comments in both files.
+The full list of tested game/variant combinations is maintained in [`tests/e2e/games.py`](../tests/e2e/games.py) as `GAME_TESTS_PRESUBMIT` (run on every PR) and `GAME_TESTS_POSTSUBMIT` (extended set, run after merging). Each line of these lists is one game and the variants to test: a list (`[18, 90]`), a range (`range(15)`), or a list with ranges unpacked into it (`[0, *range(3, 9)]`). [`test_game_impl.py`](../tests/e2e/test_game_impl.py) runs `gamesman test` with the fixed seed `GAME_TEST_SEED` on every entry of `GAME_TESTS_PRESUBMIT`, and presubmit CI runs that file. Postsubmit CI still keeps its own copy of the additional postsubmit entries.
+
+Any game/variant test (one parametrized with `game` and `variant_id`, in this file, `test_headless.py` or `test_headless_manual.py`) can be limited to some games with `--games`, a comma-separated list of exact CLI names.
 
 #### 3. Interactive TextUI Tests (`test_interactive.py`)
 
@@ -355,7 +357,13 @@ GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_headless.py --snapshot-update
 
 **E2E game implementation tests**:
 ```bash
-./build/ci-asan/src/gamesman test mttt 0 --seed=42
+# Run every presubmit game/variant:
+GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_game_impl.py -v
+
+# Run only some games:
+GAMESMAN_PRESET=ci-asan pytest tests/e2e/test_game_impl.py -v --games=breakthrough,mills
+
+# Or run one variant directly:
 ./build/ci-asan/src/gamesman test mills 18 --seed=42
 ```
 
@@ -392,22 +400,21 @@ This produces 8 parallel jobs total (2 OS × 4 presets), each using `cmake --wor
 
 #### Job 2: E2E Game Implementation Tests (`e2e-game-test`)
 
-Runs the solver's built-in `test` subcommand for every game/variant pair in `GAME_TESTS_PRESUBMIT`. The matrix is **fanned out per game/variant** to maximize parallelism and to provide granular failure attribution.
+Runs `pytest tests/e2e/test_game_impl.py`, which runs the solver's built-in `test` subcommand for every game/variant pair in `GAME_TESTS_PRESUBMIT`. There is **one job per platform**; pytest's `-v` output shows which game/variant failed.
 
 - **Platforms**: `ubuntu-latest`, `macos-latest`
 - **Build**: `ci-asan` preset
 - **Seed**: fixed at `42` for determinism
 
-> [!IMPORTANT]
-> The game/variant matrix in `presubmit.yml` must be kept in sync with `GAME_TESTS_PRESUBMIT` in [`tests/e2e/games.py`](../tests/e2e/games.py). When adding or removing a game's test coverage, update **both** files.
-
 #### Job 3: E2E Core System Tests (`e2e-core-system-test`)
 
-Runs `pytest tests/e2e/test_headless.py` for a subset of small games, testing the full solve → analyze → query pipeline and validating output against syrupy snapshots.
+Runs `pytest tests/e2e/test_headless.py` for a subset of small games, testing the full solve → analyze → query pipeline and validating output against syrupy snapshots. There is **one job per platform and preset**, and each runs all the games.
 
 - **Platforms**: `ubuntu-latest`, `macos-latest`
 - **Presets**: `ci-asan` and `release` (verifies that the optimized release binary also produces correct output)
 - **Games**: the subset defined as `HEADLESS_GAMES` in `games.py`
+
+Both jobs are skipped when the change can't affect them, and run only the changed games when only some games' sources changed. The `detect-changes` job reads the game lists from `games.py` by running it as a script (`python3 tests/e2e/games.py GAME_TESTS_PRESUBMIT`), so `presubmit.yml` has no copy of them.
 
 The job installs `pytest` and `syrupy` from PyPI (no virtual environment caching in CI — straightforward `pip install`).
 
@@ -458,7 +465,7 @@ The `security-extended` and `security-and-quality` query suites are broader than
 
 When making changes that affect the test suite, keep the following synchronization invariants:
 
-1. **Game implementation test matrix**: `GAME_TESTS_PRESUBMIT` in [`tests/e2e/games.py`](../tests/e2e/games.py) ↔ `e2e-game-test.matrix.test_case` in [`presubmit.yml`](../.github/workflows/presubmit.yml).
+1. **Presubmit game lists**: `GAME_TESTS_PRESUBMIT` and `HEADLESS_GAMES` in [`tests/e2e/games.py`](../tests/e2e/games.py) are the only copies; [`presubmit.yml`](../.github/workflows/presubmit.yml) reads them. A new game directory under `src/games/` still needs an entry in the `DIR_TO_CLI` map in `presubmit.yml`, so that changes to it select its tests.
 2. **Postsubmit additional variants**: `GAME_TESTS_POSTSUBMIT` (excluding `GAME_TESTS_PRESUBMIT`) in `games.py` ↔ `e2e-game-test-postsubmit.matrix.test_case` in [`postsubmit.yml`](../.github/workflows/postsubmit.yml).
-3. **Headless E2E test games**: `HEADLESS_GAMES` in `games.py` is the canonical list for `test_headless.py`; it does not need to be mirrored in the workflow files because that job runs the full list as a single pytest call.
+3. **Breakthrough variant count**: `BREAKTHROUGH_NUM_VARIANTS` in `games.py` ↔ the length of `kBoards` in [`breakthrough.c`](../src/games/breakthrough/breakthrough.c).
 4. **Snapshots**: After any intentional change to solver output, analysis output, or game graph query responses, regenerate the syrupy snapshots with `--snapshot-update` and commit the updated `tests/e2e/__snapshots__/` files alongside the code change.
