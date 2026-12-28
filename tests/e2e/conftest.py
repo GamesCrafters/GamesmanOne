@@ -4,6 +4,45 @@ import os
 import pytest
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--games",
+        default="",
+        help="Comma-separated CLI game names, such as 'mills,quixo'. Runs only "
+        "the game/variant tests of these games. Default: all games.",
+    )
+
+
+# trylast: syrupy records the collected tests in this same hook and expects
+# them unfiltered. If it saw only the selected tests, it would report the
+# snapshots of the deselected ones as unused and fail the run.
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Deselects the game/variant tests of games not named by --games.
+
+    A game/variant test is one parametrized with both "game" and "variant_id".
+    Other tests always run.
+    """
+    games = {game for game in config.getoption("--games").split(",") if game}
+    if not games:
+        return
+
+    selected, deselected = [], []
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        params = callspec.params if callspec else {}
+        if "variant_id" in params and params.get("game") not in games:
+            deselected.append(item)
+        else:
+            selected.append(item)
+
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = selected
+
+
 @pytest.fixture(scope="session")
 def gamesman_config() -> tuple[str, dict[str, str]]:
     """
