@@ -130,7 +130,73 @@ static const NeutronMove kNeutronMoveInit = {
         },
 };
 
+typedef enum {
+    kVariantRegular = 0,
+    kVariantReverseGoal,
+    kVariantNeutronOneSquare,
+    kVariantBothOneSquare,
+    kVariantPiecesOneSquare
+} NeutronVariant;
+
+static NeutronVariant kCurrentVariant = kVariantRegular;
+
+static ConstantReadOnlyString kNeutronVariantChoices[] = {
+    "Standard",
+    "Reverse Goal",
+    "Neutron Moves One Square",
+    "All Pieces Move One Square",
+    "Pieces Move One Square, Neutron Slides"
+};
+
+static GameVariantOption kNeutronVariantOptions[] = {
+    {
+        .name = "rules",
+        .num_choices = 5,
+        .choices = kNeutronVariantChoices,
+    },
+    {0}
+};
+
+static int kNeutronVariantSelections[] = {0, 0};
+
+static GameVariant kNeutronGameVariant = {
+    .options = kNeutronVariantOptions,
+    .selections = kNeutronVariantSelections,
+};
+
+static bool kNeutronMovesOneSquare = false;
+static bool kPiecesMoveOneSquare = false;
+static bool kReverseWinningDirection = false;
+
 // ============================= kNeutronSolverApi =============================
+static void ConfigureVariant(void) {
+    // Reset all settings to regular rules.
+    kNeutronMovesOneSquare = false;
+    kPiecesMoveOneSquare = false;
+    kReverseWinningDirection = false;
+
+    switch (kCurrentVariant) {
+        case kVariantRegular:
+            break;
+
+        case kVariantReverseGoal:
+            kReverseWinningDirection = true;
+            break;
+
+        case kVariantNeutronOneSquare:
+            kNeutronMovesOneSquare = true;
+            break;
+
+        case kVariantBothOneSquare:
+            kNeutronMovesOneSquare = true;
+            kPiecesMoveOneSquare = true;
+            break;
+
+        case kVariantPiecesOneSquare:
+            kPiecesMoveOneSquare = true;
+            break;
+    }
+}
 
 static int64_t NeutronGetNumPositions(void) {
     // +1 for the initial position, which is special because the first move does
@@ -196,21 +262,49 @@ static void SwapPieces(char *a, char *b) {
 // Moves the piece at index SRC on BOARD in the given DIRection all the way
 // until it is blocked by an edge or another piece. Returns the index of the
 // destination.
-static int8_t MovePiece(char board[static kBoardSize], int8_t src, int8_t dir) {
+static int8_t MovePiece(char board[static kBoardSize],
+                        int8_t src, int8_t dir,
+                        bool one_square) {
     int8_t row = src / kBoardCols;
     int8_t col = src % kBoardCols;
+
     int8_t row_off = kDirections[dir][0];
     int8_t col_off = kDirections[dir][1];
-    while (OnBoard(row + row_off, col + col_off) &&
-           board[ToIndex(row + row_off, col + col_off)] == '-') {
-        row += row_off;
-        col += col_off;
+
+    if (one_square) {
+        // Move exactly one square if possible.
+        int8_t next_row = row + row_off;
+        int8_t next_col = col + col_off;
+
+        if (OnBoard(next_row, next_col) &&
+            board[ToIndex(next_row, next_col)] == '-') {
+            row = next_row;
+            col = next_col;
+        }
+    } else {
+        // Original behavior: slide until blocked.
+        while (OnBoard(row + row_off, col + col_off) &&
+               board[ToIndex(row + row_off, col + col_off)] == '-') {
+            row += row_off;
+            col += col_off;
+        }
     }
 
     int8_t dest = ToIndex(row, col);
     SwapPieces(&board[src], &board[dest]);
 
     return dest;
+}
+
+// Wrapper functions
+static int8_t MoveNeutron(char board[static kBoardSize],
+                          int8_t src, int8_t dir) {
+    return MovePiece(board, src, dir, kNeutronMovesOneSquare);
+}
+
+static int8_t MovePlayerPiece(char board[static kBoardSize],
+                              int8_t src, int8_t dir) {
+    return MovePiece(board, src, dir, kPiecesMoveOneSquare);
 }
 
 static bool PieceMoveAvailable(const char board[static kBoardSize], int turn) {
@@ -275,7 +369,7 @@ static bool MoveAvailable(Position pos, char board[static kBoardSize],
     // For each possible neutron move
     for (int8_t n_dir = 0; !found && n_dir < 8; ++n_dir) {
         // Make the current neutron move and generate piece moves.
-        int8_t dest = MovePiece(board, n_src, n_dir);
+        int8_t dest = MoveNeutron(board, n_src, n_dir);
         // If cannot move the neutron in this direction, skip it.
         if (dest == n_src) continue;
         found = IsInHomeRows(dest) || PieceMoveAvailable(board, turn);
@@ -305,7 +399,7 @@ static int NeutronGenerateMovesInternal(
     // For each possible neutron move
     for (int8_t n_dir = 0; n_dir < 8; ++n_dir) {
         // Make the current neutron move and generate piece moves.
-        int8_t dest = MovePiece(board, n_src, n_dir);
+        int8_t dest = MoveNeutron(board, n_src, n_dir);
         // If cannot move the neutron in this direction, skip it.
         if (dest == n_src) continue;
 
@@ -338,6 +432,16 @@ static int NeutronGenerateMoves(Position position,
     return NeutronGenerateMovesInternal(position, board, turn, moves);
 }
 
+static void ConfigureWinningRows(void) {
+    if (kReverseWinningDirection) {
+        kXWinningRow = kOHomeRow;
+        kOWinningRow = kXHomeRow;
+    } else {
+        kXWinningRow = kXHomeRow;
+        kOWinningRow = kOHomeRow;
+    }
+}
+
 static Value NeutronPrimitive(Position position) {
     // Unhash
     char board[kBoardSize];
@@ -364,18 +468,19 @@ static Value NeutronPrimitive(Position position) {
     return kUndecided;
 }
 
-static Position NeutronDoMoveInternal(const char board[static kBoardSize],
-                                      int turn, Move move) {
-    NeutronMove m = {.hashed = move};
+static Position NeutronDoMoveInternal(const char board[static kBoardSize], int turn, Move move) {
+    
     char board_copy[kBoardSize];
     memcpy(board_copy, board, kBoardSize);
-    if (m.unpacked.n_src >= 0) {  // Not initial position, perform neutron move.
-        MovePiece(board_copy, m.unpacked.n_src, m.unpacked.n_dir);
+
+    NeutronMove m = {.hashed = move};
+
+    if (m.unpacked.n_src >= 0) {
+        MoveNeutron(board_copy, m.unpacked.n_src, m.unpacked.n_dir);
     }
 
-    // Perform piece move if necessary.
     if (m.unpacked.p_src >= 0) {
-        MovePiece(board_copy, m.unpacked.p_src, m.unpacked.p_dir);
+        MovePlayerPiece(board_copy, m.unpacked.p_src, m.unpacked.p_dir);
     }
 
     return GenericHashHash(board_copy, 3 - turn);
@@ -502,7 +607,9 @@ static void GenerateParentsByReversingNeutron(
     int *num_parents, PositionHashSet *dedup) {
     //
     for (int8_t dir = 0; dir < 8; ++dir) {
-        if (!CanComeFromDirection(board, i, dir)) continue;
+        if (!kNeutronMovesOneSquare &&
+            !CanComeFromDirection(board, i, dir)) continue;
+
         int8_t prev_dest = i, dest = ShiftPiece(board, prev_dest, dir);
         while (dest != prev_dest) {
             Position parent = GenericHashHash(board, prev_turn);
@@ -510,6 +617,10 @@ static void GenerateParentsByReversingNeutron(
             if (PositionHashSetAdd(dedup, parent)) {
                 parents[(*num_parents)++] = parent;
             }
+
+            // Only one possible previous square in this variant.
+            if (kNeutronMovesOneSquare) break;
+
             prev_dest = dest;
             dest = ShiftPiece(board, prev_dest, dir);
         }
@@ -547,14 +658,18 @@ static int NeutronGetCanonicalParentPositions(
         for (int8_t i = 0; i < kBoardSize; ++i) {
             if (board[i] != piece_moved_prev_turn) continue;
             for (int8_t dir = 0; dir < 8; ++dir) {
-                if (!CanComeFromDirection(board, i, dir)) continue;
+                if (!kPiecesMoveOneSquare &&
+                    !CanComeFromDirection(board, i, dir)) continue;
+
                 int8_t prev_dest = i, dest = ShiftPiece(board, prev_dest, dir);
                 while (dest != prev_dest) {
                     GenerateParentsByReversingNeutron(
                         board, prev_turn, neutron_index, parents, &ret, &dedup);
-                    prev_dest = dest;
-                    dest = ShiftPiece(board, prev_dest, dir);
-                }
+                        // Only one possible previous square for player pieces.
+                if (kPiecesMoveOneSquare) break;
+                prev_dest = dest;
+                dest = ShiftPiece(board, prev_dest, dir);
+            }
                 // Revert piece shifting. Note that dest may equal to i.
                 SwapPieces(&board[i], &board[dest]);
             }
@@ -869,19 +984,12 @@ static CString NeutronMoveToFormalMove(Position position, Move move) {
     return ret;
 }
 
-static int GetMoveDestination(const char board[kBoardSize], int8_t src,
-                              int8_t dir) {
-    int8_t row = src / kBoardCols;
-    int8_t col = src % kBoardCols;
-    int8_t row_off = kDirections[dir][0];
-    int8_t col_off = kDirections[dir][1];
-    while (OnBoard(row + row_off, col + col_off) &&
-           board[ToIndex(row + row_off, col + col_off)] == '-') {
-        row += row_off;
-        col += col_off;
-    }
+static int GetMoveDestination(const char board[kBoardSize], int8_t src, int8_t dir, bool one_square) {
+    char board_copy[kBoardSize];
 
-    return ToIndex(row, col);
+    memcpy(board_copy, board, kBoardSize);
+
+    return MovePiece(board_copy, src, dir, one_square);
 }
 
 static CString GetEmptyCString(void) {
@@ -896,28 +1004,39 @@ static CString GetEmptyCString(void) {
 static CString NeutronMoveToAutoGuiMove(Position position, Move move) {
     static const char kSoundChar = 'x';
 
-    // Unhash
+     // Unhash
     char board[kBoardSize];
     if (!Unhash(position, board)) {
         return CStringGetNull();
     }
 
     NeutronMove m = {.hashed = move};
-    if (m.unpacked.n_src < 0) {  // No neutron move.
+
+    if (m.unpacked.n_src < 0) {
+        // Player piece move.
         return AutoGuiMakeMoveM(
             m.unpacked.p_src,
-            GetMoveDestination(board, m.unpacked.p_src, m.unpacked.p_dir),
+            GetMoveDestination(
+                board,
+                m.unpacked.p_src,
+                m.unpacked.p_dir,
+                kPiecesMoveOneSquare),
             kSoundChar);
     }
 
-    if (m.unpacked.p_src < 0) {  // No piece move.
+    if (m.unpacked.p_src < 0) {
+        // Neutron move.
         return AutoGuiMakeMoveM(
             m.unpacked.n_src,
-            GetMoveDestination(board, m.unpacked.n_src, m.unpacked.n_dir),
+            GetMoveDestination(
+                board,
+                m.unpacked.n_src,
+                m.unpacked.n_dir,
+                kNeutronMovesOneSquare),
             kSoundChar);
     }
 
-    // Else, a full multipart move does not have an AutoGUI string.
+    // Full multipart moves do not have an AutoGUI string.
     return GetEmptyCString();
 }
 
@@ -987,7 +1106,7 @@ static PartmoveArray NeutronGeneratePartmovesInternal(
     // For each possible neutron move
     for (int8_t n_dir = 0; n_dir < 8; ++n_dir) {
         // Make the current neutron move and generate piece moves.
-        int8_t dest = MovePiece(board, n_src, n_dir);
+        int8_t dest = MoveNeutron(board, n_src, n_dir);
 
         // If cannot move the neutron in this direction, skip it.
         if (dest == n_src) continue;
@@ -1041,6 +1160,8 @@ static const Uwapi kNeutronUwapi = {.regular = &kNeutronUwapiRegular};
 
 static int NeutronInit(void *aux) {
     (void)aux;  // Unused.
+    ConfigureVariant();
+    ConfigureWinningRows();
     GenericHashReinitialize();
 
     // Using X for the first player's pieces, O for the second player's pieces,
@@ -1068,6 +1189,23 @@ static int NeutronFinalize(void) {
     return kSuccess;
 }
 
+static const GameVariant *NeutronGetCurrentVariant(void) {
+    return &kNeutronGameVariant;
+}
+
+static int NeutronSetVariantOption(int option, int selection) {
+    if (option != 0 || selection < 0 || selection >= 5) {
+        return kRuntimeError;
+    }
+
+    NeutronFinalize();
+
+    kNeutronVariantSelections[0] = selection;
+    kCurrentVariant = (NeutronVariant)selection;
+
+    return NeutronInit(NULL);
+}
+
 // ================================= kNeutron =================================
 
 /** @brief Neutron */
@@ -1081,9 +1219,9 @@ const Game kNeutron = {
 
     .Init = NeutronInit,
     .Finalize = NeutronFinalize,
-
-    .GetCurrentVariant = NULL,  // No other variants for now
-    .SetVariantOption = NULL,   // No other variants for now
+    
+    .GetCurrentVariant = NeutronGetCurrentVariant,
+    .SetVariantOption = NeutronSetVariantOption,
 };
 
 // NOLINTEND(cppcoreguidelines-narrowing-conversions)
